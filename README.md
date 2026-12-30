@@ -56,3 +56,13 @@ Read `retrieve.outputs.ranked` before any compression, `generate.outputs.reply`
 for reasoning and model fingerprint, and `answer.outputs.answer` for the
 final answer. Totals sum step usage and exclude indexing. Scores are reserved
 for evaluation. Keep runs local because they include prompts and corpus text.
+
+The CLI checks required headroom before loading the dataset. Each call
+needs the full reservation available even for a short question. Allow
+additional headroom for prior calls. The
+[reference encoder](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214/tree/main/encoding)
+describes local prompt formatting. The hosted API does not guarantee a
+smaller bound on framing, so the client keeps the full context reservation.
+If a question fails, the run file records `complete: false` and keeps
+the traces and totals of completed questions before propagating the error.
+Successful runs record `complete: true`.

@@ -91,8 +91,17 @@ def execute(config, dataset, client, embedder=None):
         k = config["retrieve"]["retriever"]["k"]
     pipeline = Baseline(client, retriever, k)
     traces = {}
-    for question in dataset.load_questions():
-        _, traces[question.id] = pipeline.run(Query(question.question))
+    complete = False
+    try:
+        for question in dataset.load_questions():
+            _, traces[question.id] = pipeline.run(Query(question.question))
+        complete = True
+    finally:
+        path = _save_run(config, traces, indexing, complete)
+    return path
+
+
+def _save_run(config, traces, indexing, complete):
     totals = Usage(
         **{
             field.name: sum(
@@ -119,7 +128,9 @@ def execute(config, dataset, client, embedder=None):
     path = folder / "run.json"
     path.write_text(
         json.dumps(
-            {**asdict(run), "indexing_seconds": indexing}, ensure_ascii=False, indent=2
+            {**asdict(run), "complete": complete, "indexing_seconds": indexing},
+            ensure_ascii=False,
+            indent=2,
         ),
         encoding="utf8",
     )
@@ -133,11 +144,13 @@ def main():
     args = parser.parse_args()
     r = registry()
     config = load_config(args.config, r)
-    dataset = config["dataset"].copy()
-    source = r.lookup("dataset", dataset.pop("name")).implementation(**dataset)
     model = config["model"].copy()
     name = model.pop("name")
     if name == "deepseek":
         model["limit"] = SpendingLimit(args.limit_usd)
     client = r.lookup("model", name).implementation(**model)
+    if name == "deepseek":
+        client.preflight()
+    dataset = config["dataset"].copy()
+    source = r.lookup("dataset", dataset.pop("name")).implementation(**dataset)
     print(execute(config, source, client))

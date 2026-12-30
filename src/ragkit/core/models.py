@@ -43,10 +43,19 @@ class SpendingLimit:
         self._lock = Lock()
         self.user_id = uuid4().hex
 
+    def _check(self, amount: int):
+        if amount > self._remaining:
+            raise RuntimeError(
+                f"DeepSeek spending limit reached. Required headroom is USD {amount / _SCALE:.9f}"
+            )
+
+    def check(self, amount: int):
+        with self._lock:
+            self._check(amount)
+
     def reserve(self, amount: int):
         with self._lock:
-            if amount > self._remaining:
-                raise RuntimeError("DeepSeek spending limit reached")
+            self._check(amount)
             self._remaining -= amount
 
     def settle(self, reserved: int, charge: int):
@@ -219,9 +228,15 @@ class DeepSeekClient:
                 return replace(reply, usage=total)
         raise SchemaRetryError("Invalid JSON output after two attempts", total)
 
+    def _reservation(self) -> int:
+        return _CONTEXT * _MISS + self._options["max_tokens"] * _OUTPUT
+
+    def preflight(self):
+        """Check headroom without holding funds during indexing."""
+        self._limit.check(self._reservation())
+
     def _request(self, path: str, body: str) -> Reply:
-        maximum = self._options["max_tokens"]
-        reserved = _CONTEXT * _MISS + maximum * _OUTPUT
+        reserved = self._reservation()
         self._limit.reserve(reserved)
         start = monotonic()
         result = _post(path, body)

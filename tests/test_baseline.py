@@ -77,6 +77,7 @@ def test_run(name, tmp_path, monkeypatch):
         data.load = lambda: pytest.fail("loaded documents")
     result = json.loads(execute(config, data, client, Embedder()).read_text())
     assert result["config"] == config
+    assert result["complete"] is True
     assert result["totals"]["input_tokens"] == 6
     for i, text in enumerate(("first", "second")):
         steps = result["traces"][str(i)]["steps"]
@@ -119,3 +120,30 @@ def test_invalid_baseline(tmp_path, override):
     path.write_text(f"extends: {CONFIGS / 'base.yaml'}\n{override}")
     with pytest.raises(ConfigError):
         load_config(path, registry())
+
+
+def test_failed_question_preserves_paid_work(tmp_path, monkeypatch):
+    config = load_config(CONFIGS / "base.yaml", registry())
+    monkeypatch.chdir(tmp_path)
+    usage = Usage(input_tokens=7, output_tokens=3, cost=0.00001, billed_cost=0.000005)
+    client = FakeClient([Reply("first", usage)])
+    with pytest.raises(RuntimeError, match="script exhausted"):
+        execute(config, Data(), client, Embedder())
+    (path,) = Path("runs").glob("*/run.json")
+    result = json.loads(path.read_text())
+    assert result["complete"] is False
+    assert list(result["traces"]) == ["0"]
+    assert result["traces"]["0"]["steps"][-1]["outputs"]["answer"]["text"] == "first"
+    assert result["totals"]["cost"] == usage.cost
+    assert result["totals"]["billed_cost"] == usage.billed_cost
+    assert result["totals"]["input_tokens"] == 7
+
+
+def test_preflight_before_dataset(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(HotpotQA, "_read", lambda *_: pytest.fail("loaded dataset"))
+    monkeypatch.setattr(
+        sys, "argv", ["ragkit", str(CONFIGS / "base.yaml"), "--limit-usd", "0"]
+    )
+    with pytest.raises(RuntimeError, match="Required headroom"):
+        main()
