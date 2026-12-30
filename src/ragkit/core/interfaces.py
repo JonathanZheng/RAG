@@ -20,6 +20,10 @@ class Loader(Protocol):
     def load(self) -> list[Document]: ...
 
 
+class Dataset(Loader, Protocol):
+    def load_questions(self) -> list[Question]: ...
+
+
 class Cleaner(Protocol):
     def clean(self, document: Document) -> Document: ...
 

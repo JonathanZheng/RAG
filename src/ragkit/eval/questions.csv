@@ -1,0 +1,201 @@
+page,split,first,last,question,answer
+cron-jobs,dev,37,40,Why cap a CronJob name at 52 characters?,The controller appends 11 characters and Job names allow 63.
+cron-jobs,test,54,54,Which CronJob field holds the required recurrence expression?,spec.schedule
+cron-jobs,dev,68,68,When does a CronJob scheduled for 0 3 * * 1 run?,Monday at 03:00
+cron-jobs,test,81,82,What does a question mark mean in a CronJob schedule?,"Any value, like an asterisk"
+cron-jobs,dev,90,90,Which CronJob macro schedules the start of each month?,@monthly
+cron-jobs,test,99,101,Which top-level Job fields disappear inside jobTemplate?,apiVersion and kind
+cron-jobs,dev,109,111,In what units is a CronJob start deadline expressed?,Whole seconds
+cron-jobs,test,113,116,What happens to a late CronJob occurrence past its deadline?,It is skipped.
+cron-jobs,dev,134,134,Which CronJob concurrency mode is the default?,Allow
+cron-jobs,test,139,140,Which CronJob policy supersedes a running Job at the next scheduled time?,Replace
+cron-jobs,dev,142,143,Can Forbid prevent overlap between two different CronJobs?,No
+cron-jobs,test,147,148,Is a new CronJob suspended by default?,No
+cron-jobs,dev,150,150,Does suspending a CronJob stop previously started Jobs?,No
+cron-jobs,test,167,168,How many successful Jobs does a CronJob retain by default?,3
+cron-jobs,dev,170,171,What failedJobsHistoryLimit discards all failures?,0
+cron-jobs,test,180,181,Whose local time applies when a CronJob omits timeZone?,kube-controller-manager
+cron-jobs,dev,183,186,How can I schedule a CronJob in UTC?,Set spec.timeZone to Etc/UTC.
+cron-jobs,test,188,188,What backs up the system time zone database for CronJobs?,The Go standard library database
+cron-jobs,dev,219,221,Which annotation records the intended Job creation time in 1.32?,batch.kubernetes.io/cronjob-scheduled-timestamp
+cron-jobs,test,228,228,Why might a five second CronJob deadline fail?,The controller checks every ten seconds.
+daemonset,dev,21,23,What happens to daemon Pods on new nodes?,They are added automatically.
+daemonset,test,25,29,What three per-node tasks suit a DaemonSet?,"Storage, log collection and monitoring"
+daemonset,dev,31,33,How can a daemon use different flags across node groups?,Use multiple DaemonSets.
+daemonset,test,59,60,What naming rule applies to DaemonSets?,DNS subdomain
+daemonset,dev,70,72,Which Pod fields are omitted in a DaemonSet template?,apiVersion and kind
+daemonset,test,74,75,What metadata does a DaemonSet template need for selection?,Labels
+daemonset,dev,77,78,Which restart policy can a DaemonSet use?,Always
+daemonset,test,87,89,Why is a DaemonSet selector immutable?,Changes could orphan Pods.
+daemonset,dev,93,98,How are DaemonSet matchLabels and matchExpressions combined?,Logical AND
+daemonset,test,100,101,What if DaemonSet template labels fail the selector?,Configuration is rejected.
+daemonset,dev,105,110,Which nodes get daemon Pods without node selection or affinity constraints?,All nodes
+daemonset,test,115,118,How does the DaemonSet controller target a particular host?,It sets Pod node affinity.
+daemonset,dev,125,128,How can a daemon displace lower priority Pods?,Set priorityClassName to a higher priority class.
+daemonset,test,131,132,Which template field selects an alternative daemon scheduler?,spec.template.spec.schedulerName
+daemonset,dev,134,138,Is original DaemonSet node affinity retained on the Pod?,"No, it is replaced with affinity for the eligible node."
+daemonset,test,190,191,Which daemon communication pattern needs no clients?,Push
+daemonset,dev,192,194,How can clients contact a daemon by node IP?,Use a known hostPort.
+daemonset,test,195,197,What Service supports DNS discovery of individual daemon Pods?,A headless Service with the same selector
+daemonset,dev,203,204,How do node label changes affect daemon placement?,Pods are added or deleted as nodes enter or leave the selection.
+daemonset,test,210,213,Which deletion option leaves daemon Pods for adoption?,--cascade=orphan
+network-policies,dev,30,35,Which three peer categories can a NetworkPolicy distinguish?,"Pods, namespaces and IP blocks"
+network-policies,test,47,49,What happens if no controller implements NetworkPolicy?,Creating the resource has no effect.
+network-policies,dev,53,57,Are the two NetworkPolicy isolation directions coupled?,"No, ingress and egress are independent."
+network-policies,test,59,61,What activates egress isolation for a Pod?,A selecting policy with Egress in policyTypes
+network-policies,dev,62,65,Must replies to permitted outbound traffic be explicitly allowed?,No
+network-policies,test,67,69,What inbound traffic is allowed before ingress isolation?,All
+network-policies,dev,70,73,Which local source bypasses ingress isolation?,The Pod's node
+network-policies,test,75,77,Does applying a NetworkPolicy last give it precedence?,"No, allowed sets are combined by union."
+network-policies,dev,79,81,Which sides must allow a Pod to Pod connection?,Source egress and destination ingress
+network-policies,test,105,107,What does an empty NetworkPolicy podSelector select?,All Pods in the namespace
+network-policies,dev,109,113,When is Egress inferred if policyTypes is omitted?,When there are egress rules
+network-policies,test,115,118,Which two parts of a NetworkPolicy ingress rule must both match?,from and ports
+network-policies,dev,120,122,Which NetworkPolicy egress rule fields constrain destination and port?,to and ports
+network-policies,test,147,149,Where does a standalone podSelector look for NetworkPolicy peers?,The policy namespace
+network-policies,dev,266,268,At which OSI layer are NetworkPolicy connections defined?,Layer 4
+network-policies,test,271,272,What must support SCTP for policies to filter it?,The CNI plugin
+network-policies,dev,275,279,Does a deny-all NetworkPolicy reliably block ICMP?,"No, behavior depends on the plugin."
+network-policies,test,304,306,How is a port range enforced without endPort support?,Only the single port applies.
+network-policies,dev,349,353,Which immutable namespace label enables name selection in NetworkPolicy?,kubernetes.io/metadata.name
+network-policies,test,466,471,Does a new deny policy necessarily close existing connections?,"No, the implementation decides."
+deployment,dev,153,161,Which Deployment label prevents overlapping child ReplicaSets?,pod-template-hash
+deployment,test,167,170,What change triggers a Deployment rollout?,Changing the Pod template
+deployment,dev,354,360,Should Deployment selectors be changed after creation?,No
+deployment,test,627,631,Which kubectl command changes a Deployment replica count?,kubectl scale
+deployment,dev,651,654,How are extra replicas distributed during a rolling Deployment update?,Proportionally among active ReplicaSets
+deployment,test,725,731,How can I batch Deployment changes before rolling them out?,"Pause the rollout, make changes and resume."
+deployment,dev,861,867,Does creating a new ReplicaSet count as Deployment progress?,Yes
+deployment,test,879,884,How many old replicas may remain in a complete Deployment?,Zero
+deployment,dev,918,929,Name two resource constraints that can stall a Deployment.,Insufficient quota and limit ranges
+deployment,test,1073,1078,Which Deployment field limits retained ReplicaSets?,spec.revisionHistoryLimit
+deployment,dev,1094,1096,How can I canary a release with Deployments?,Create separate Deployments for releases.
+deployment,test,1116,1118,Which two fields are required in a Deployment spec?,template and selector
+deployment,dev,1128,1130,How many replicas does a Deployment default to?,One
+deployment,test,1166,1168,Which Deployment strategy is selected by default?,RollingUpdate
+deployment,dev,1172,1174,When does Recreate create new Deployment Pods?,After killing existing Pods
+deployment,test,1191,1194,How does a Deployment round percentage maxUnavailable?,Down
+deployment,dev,1196,1199,What availability floor does 30 percent maxUnavailable imply?,70 percent of desired replicas
+deployment,test,1203,1206,How is percentage maxSurge rounded for Deployments?,Up
+deployment,dev,1314,1318,What is the default Deployment progress deadline?,600 seconds
+deployment,test,1325,1328,Which Deployment setting delays availability after readiness?,spec.minReadySeconds
+statefulset,dev,32,38,What network property motivates a StatefulSet?,Stable unique network identifiers
+statefulset,test,49,55,Does scaling down a StatefulSet automatically delete volumes by default?,No
+statefulset,dev,141,143,How must StatefulSet selectors relate to template labels?,They must match.
+statefulset,test,147,151,Which StatefulSet field defines per-Pod storage requests?,spec.volumeClaimTemplates
+statefulset,dev,160,164,What is the default StatefulSet minReadySeconds?,Zero
+statefulset,test,168,170,What constitutes StatefulSet Pod identity?,"Ordinal, stable network identity and stable storage"
+statefulset,dev,174,177,Which ordinals are assigned by default to four StatefulSet replicas?,0 through 3
+statefulset,test,183,189,Where can I set the first StatefulSet ordinal?,spec.ordinals.start
+statefulset,dev,193,197,How is a StatefulSet Pod hostname formed?,"Set name, hyphen and ordinal"
+statefulset,test,237,243,What happens to a StatefulSet Pod's claims on rescheduling?,The same volumes are mounted again.
+statefulset,dev,248,251,Which StatefulSet label identifies an individual Pod by name?,statefulset.kubernetes.io/pod-name
+statefulset,test,257,261,Which label supports filtering StatefulSet metrics by ordinal?,apps.kubernetes.io/pod-index
+statefulset,dev,265,271,In what order are StatefulSet Pods removed on scale down?,Descending ordinal order
+statefulset,test,293,294,Which StatefulSet Pod management policy is the default?,OrderedReady
+statefulset,dev,298,303,How can I scale StatefulSet Pods without waiting for readiness?,Use Parallel pod management.
+statefulset,test,307,319,Which StatefulSet update strategy requires manual Pod deletion?,OnDelete
+statefulset,dev,323,330,Which StatefulSet ordinal updates first in a normal rolling update?,The highest
+statefulset,test,335,341,Which StatefulSet Pods update with partition 3?,Ordinals 3 and above
+statefulset,dev,349,353,What is the default StatefulSet rolling maxUnavailable?,1
+statefulset,test,391,396,Which field controls StatefulSet claim retention?,spec.persistentVolumeClaimRetentionPolicy
+job,dev,207,207,What prefix do Job labels use?,batch.kubernetes.io/
+job,test,211,212,What is the only required Job spec field?,template
+job,dev,218,222,Which restart policies may Job Pods use?,Never or OnFailure
+job,test,225,226,Should I normally specify a Job selector?,No
+job,dev,265,266,What parallelism does a Job use by default?,1
+job,test,267,267,What happens at zero Job parallelism?,The Job effectively pauses.
+job,dev,285,294,Which Job completion mode gives each Pod a distinct completion index?,Indexed
+job,test,363,365,How long can Job retry backoff grow?,Six minutes
+job,dev,389,391,Which gate enables separate retry limits per Job index?,JobBackoffLimitPerIndex
+job,test,464,469,Which field defines Job reactions to Pod failures?,spec.podFailurePolicy
+job,dev,564,568,Which Job completion mode supports success policies?,Indexed
+job,test,617,622,Why retain completed Job Pods?,To inspect output such as logs
+job,dev,667,672,What two terminal conditions can a Job reach?,Complete and Failed
+job,test,741,749,Which Job field enables time-based automatic cleanup?,spec.ttlSecondsAfterFinished
+job,dev,863,870,How can a Job start suspended?,Set spec.suspend to true.
+job,test,990,997,Who normally generates a Job selector?,Kubernetes
+job,dev,1061,1067,Which finalizer tracks Job Pods?,batch.kubernetes.io/job-tracking
+job,test,1076,1077,Which fields must change together when scaling elastic Indexed Jobs?,parallelism and completions must stay equal
+job,dev,1078,1078,Which Indexed Job Pods disappear first on scale down?,Higher indexes
+job,test,1088,1090,Which gate governs delayed Job Pod replacement?,JobPodReplacementPolicy
+ingress,dev,48,51,What external protocols does Ingress route?,HTTP and HTTPS
+ingress,test,68,71,What must be running for an Ingress to work?,An Ingress controller
+ingress,dev,115,121,Is a host required in every HTTP Ingress rule?,No
+ingress,test,135,139,Where does a ruleless Ingress send traffic?,The default backend
+ingress,dev,149,153,Can one Ingress backend specify both a Resource and a Service?,No
+ingress,test,179,182,What happens if an Ingress path lacks pathType?,Validation fails.
+ingress,dev,183,189,Who decides ImplementationSpecific path behavior?,The IngressClass implementation
+ingress,test,186,193,Is Exact Ingress matching case sensitive?,Yes
+ingress,dev,226,227,Which of two matching Ingress paths of different lengths wins?,The longer path
+ingress,test,227,229,Which Ingress path type wins a tie between Exact and Prefix?,Exact
+ingress,dev,233,242,How many DNS labels can an Ingress wildcard cover?,One
+ingress,test,353,357,Which legacy annotation selected an Ingress class?,kubernetes.io/ingress.class
+ingress,dev,366,369,Which annotation sets the default IngressClass?,ingressclass.kubernetes.io/is-default-class
+ingress,test,372,376,What if multiple default IngressClasses exist and a new Ingress omits its class?,Admission rejects it.
+ingress,dev,418,421,How does simple Ingress fanout choose a Service?,By request path
+ingress,test,464,464,How does name-based Ingress virtual hosting distinguish backends?,By hostname
+ingress,dev,486,487,What credentials belong in the Ingress TLS Secret?,A private key and certificate
+ingress,test,487,489,Which TLS port does Ingress support?,443
+ingress,dev,490,492,Which TLS extension multiplexes Ingress hosts?,SNI
+ingress,test,574,574,Which kubectl command edits an existing Ingress in place?,kubectl edit
+service,dev,135,138,Can a Service targetPort refer to a named Pod port?,Yes
+service,test,185,193,Can a Service represent a database outside the cluster?,"Yes, use a Service without a selector."
+service,dev,246,250,Which label links an EndpointSlice to a Service?,kubernetes.io/service-name
+service,test,303,305,When does Kubernetes normally add another EndpointSlice?,When another endpoint is needed and each slice already has at least 100
+service,dev,321,327,How many backends fit in the legacy Endpoints object before truncation?,1000
+service,test,342,346,Which Service port field hints at an application protocol?,appProtocol
+service,dev,364,368,What naming requirement applies to a multi-port Service?,Every port needs a name.
+service,test,438,441,What is the default Kubernetes Service type?,ClusterIP
+service,dev,450,454,Where can a Service request a particular cluster address?,spec.clusterIP
+service,test,466,471,What is the default NodePort range?,30000 to 32767
+service,dev,484,488,How can I request a particular NodePort number?,Specify nodePort.
+service,test,516,522,Which NodePort band normally supplies dynamic allocations first?,The upper band
+service,dev,553,558,Which Service type provisions an external balancer on supported clouds?,LoadBalancer
+service,test,643,645,How can a direct-to-Pod load balancer skip node ports?,Set spec.allocateLoadBalancerNodePorts to false.
+service,dev,646,648,Does disabling Service node port allocation release existing ports?,No
+service,test,654,659,Which Service field selects a load balancer implementation?,spec.loadBalancerClass
+service,dev,797,801,Which Service type maps to a DNS name?,ExternalName
+service,test,845,847,How do I declare a headless Service?,Set spec.clusterIP to None.
+service,dev,852,853,Does kube-proxy handle headless Services?,No
+service,test,890,892,What two mechanisms discover Services inside a cluster?,Environment variables and DNS
+persistent-volumes,dev,67,68,What provisioning models exist for PVs?,Static and dynamic
+persistent-volumes,test,71,73,Who creates static PVs?,A cluster administrator
+persistent-volumes,dev,77,83,What enables dynamic provisioning when no static PV matches?,A requested StorageClass configured for provisioning
+persistent-volumes,test,95,103,How many claims can bind to one PV simultaneously?,One
+persistent-volumes,dev,113,117,How does a Pod consume a PVC?,As a volume
+persistent-volumes,test,125,131,Why protect storage objects in use?,To prevent data loss from premature deletion
+persistent-volumes,dev,187,193,Which PV reclaim policy permits manual recovery?,Retain
+persistent-volumes,test,203,207,What does Delete reclaim remove besides the PV object?,The underlying storage asset
+persistent-volumes,dev,215,217,What should replace Recycle reclamation?,Dynamic provisioning
+persistent-volumes,test,255,259,What ordering do PV deletion finalizers enforce?,Delete backing storage before removing the PV.
+persistent-volumes,dev,423,425,What must support expansion for CSI resizing to work?,The CSI driver
+persistent-volumes,test,429,429,Which file systems support resizing on PVs?,"XFS, Ext3 and Ext4"
+persistent-volumes,dev,442,445,Must a Pod be recreated to expand an in-use claim?,No
+persistent-volumes,test,455,458,What if the requested PVC expansion is too large?,The controller keeps retrying until intervention.
+persistent-volumes,dev,606,606,Which PV volume modes exist?,Filesystem and Block
+persistent-volumes,test,608,609,Which PV volume mode applies when omitted?,Filesystem
+persistent-volumes,dev,699,702,Which PV field identifies the storage class?,storageClassName
+persistent-volumes,test,744,750,Which PV type explicitly needs node affinity?,local
+persistent-volumes,dev,757,765,What PV phase indicates a deleted claim before reclamation?,Released
+persistent-volumes,test,777,780,Which PV status field records the last phase change?,lastPhaseTransitionTime
+volumes,dev,167,170,What identifies a ConfigMap in a volume specification?,The ConfigMap name
+volumes,test,216,220,What does a downwardAPI volume expose?,Pod data to containers
+volumes,dev,230,231,When is emptyDir created?,When the Pod is assigned to a node
+volumes,test,231,233,Must containers mount the same emptyDir at identical paths?,No
+volumes,dev,233,234,What happens to emptyDir when a Pod leaves the node?,Data is permanently deleted.
+volumes,test,237,238,Does an emptyDir survive a container crash?,Yes
+volumes,dev,241,246,Which temporary volume can checkpoint a computation?,emptyDir
+volumes,test,248,251,What determines default emptyDir storage media?,The node's backing medium
+volumes,dev,251,253,What emptyDir setting requests tmpfs?,medium set to Memory
+volumes,test,252,253,Whose memory limit pays for tmpfs emptyDir files?,The writing container's
+volumes,dev,310,314,Which volume connects existing Fibre Channel storage?,fc
+volumes,test,338,344,What alternative is suggested for a deprecated gitRepo volume?,Clone into emptyDir with an init container.
+volumes,dev,395,397,How can a Pod mount a file from the host node?,Use hostPath.
+volumes,test,576,577,What object backs an image volume?,An OCI image or artifact
+volumes,dev,583,584,When does Kubernetes resolve an image volume?,At Pod startup
+volumes,test,644,648,Which volume mounts an existing iSCSI target?,iscsi
+volumes,dev,664,668,What storage does a local volume represent?,Mounted local storage such as a disk or partition
+volumes,test,736,742,What happens to NFS data when a Pod is removed?,It persists on the server.
+volumes,dev,844,844,Which volume combines several sources in one directory?,projected
+volumes,test,860,864,Why do secret volumes avoid persistent writes?,They use tmpfs.
