@@ -28,3 +28,5 @@ and the Chinese public holiday calendar. JSON mode includes the requested
 schema in the prompt. The client validates against JSON Schema draft 2020-12
 and retries invalid output once. Each attempt needs its own reservation.
 A successful retry reports usage for both attempts.
+
+See [evaluation data](docs/datasets.md) for downloads, splits and question review.
