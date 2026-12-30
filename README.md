@@ -30,3 +30,29 @@ and retries invalid output once. Each attempt needs its own reservation.
 A successful retry reports usage for both attempts.
 
 See [evaluation data](docs/datasets.md) for downloads, splits and question review.
+
+### Run the baselines
+
+Prepare the [evaluation data](docs/datasets.md) and set `DEEPSEEK_API_KEY`
+and `LIMIT_USD` in your environment. Each command starts a separate spending
+limit as described above. Only the retrieval run needs the following files.
+The adapter checks both SHA-256 digests before loading them as data.
+
+```sh
+mkdir -p downloads
+base=https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a
+curl -fL "$base/tokenizer.json" -o downloads/tokenizer.json
+curl -fL "$base/onnx/model.onnx" -o downloads/model.onnx
+uv run --locked ragkit configs/base.yaml --limit-usd "$LIMIT_USD"
+uv run --locked ragkit configs/no_retrieval.yaml --limit-usd "$LIMIT_USD"
+```
+
+Both configs select the same small HotpotQA dev split. The naive pipeline
+uses 800-character windows with 120 characters of overlap and supplies the
+five highest cosine matches to the generator. BGE truncates at 512 tokens.
+Each command prints the path to a private `runs/<id>/run.json`. It contains the
+resolved config, revision, UTC date, indexing time and per-question steps.
+Read `retrieve.outputs.ranked` before any compression, `generate.outputs.reply`
+for reasoning and model fingerprint, and `answer.outputs.answer` for the
+final answer. Totals sum step usage and exclude indexing. Scores are reserved
+for evaluation. Keep runs local because they include prompts and corpus text.
