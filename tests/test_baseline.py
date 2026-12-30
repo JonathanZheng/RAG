@@ -147,3 +147,29 @@ def test_preflight_before_dataset(tmp_path, monkeypatch):
     )
     with pytest.raises(RuntimeError, match="Required headroom"):
         main()
+
+
+@pytest.mark.parametrize("name", ["fixed", "recursive", "document"])
+def test_configured_ingest(name, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    path = Path("ingest.yaml")
+    path.write_text(f"""extends: {CONFIGS / "base.yaml"}
+ingest:
+  cleaners:
+    - {{name: whitespace}}
+    - {{name: boilerplate, lines: [footer]}}
+    - {{name: tagging, tags: [guide], labels: {{topic: weather}}}}
+  chunker: {{name: {name}}}
+""")
+    config = load_config(path, registry())
+    data = Data()
+    data.load = lambda: [Document("a", " footer  \nintro\n# Sun", "source")]
+    client = FakeClient([Reply("first", Usage()), Reply("second", Usage())])
+    result = json.loads(execute(config, data, client, Embedder()).read_text())
+    ranked = result["traces"]["0"]["steps"][0]["outputs"]["ranked"]
+    chunks = [hit["chunk"] for hit in ranked]
+    assert [c["text"] for c in chunks] == (
+        ["intro\n", "# Sun"] if name == "document" else ["intro\n# Sun"]
+    )
+    assert chunks[0]["span"]["start"] == 10
+    assert chunks[0]["metadata"]["tags"] == ["guide"]
