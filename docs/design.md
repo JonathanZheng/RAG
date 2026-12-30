@@ -1,0 +1,246 @@
+# Design
+
+A plug and play playground for learning the concepts in [Awesome-RAG](https://github.com/Danielskry/Awesome-RAG). A config file swaps a technique, and the difference is measured.
+
+Status: proposed. Nothing described here is built yet. The points under [Where the plan needs changing](#where-the-plan-needs-changing) need the owner's decision.
+
+## Approaches
+
+| Approach | Verdict | Reason |
+|---|---|---|
+| Thin core of our own, libraries only behind adapters | **Chosen** | Every concept stays visible in our code, and variants can be swapped and compared under the same conditions |
+| Build on LangChain or LlamaIndex | Rejected | Hides the concepts the project exists to teach |
+| One standalone script per technique | Rejected | Techniques cannot be toggled or combined, and comparisons are not fair |
+
+The project has two layers:
+
+- **Components** do one job behind a small interface (chunker, retriever, judge and so on).
+- **Architectures** are recipes that wire components together. A recipe may loop, with a step limit.
+
+Modular RAG is the base design, not a variant. Naive RAG is the simplest recipe.
+
+Python, local embedding models, and a swappable model client that starts with Claude. Tests use a fake client, so they need no network or API key.
+
+## Layout
+
+```
+src/ragkit/
+  core/        data types, interfaces, registry, config, model clients
+  ingest/      loaders, cleaners, enrichers, chunkers
+  index/       embedders, similarity, vector and keyword indexes, index cache
+  retrieve/    retrievers, query transforms, fusion, post processors
+  generate/    prompting strategies, context formats
+  judge/       yes or no and scoring judges
+  guard/       input and output filters
+  pipelines/   one file per architecture
+  eval/        datasets, metrics, runner, reports
+  ops/         caches, retries, rate limits, logs and traces
+configs/       base.yaml and experiments/
+prompts/       versioned prompt files
+tests/         one shared contract suite per interface
+```
+
+**A new variant is one file plus one registry line.** The registry maps a config name to a class, its parameters and its capabilities. Every variant must pass the contract suite of its interface.
+
+## Data types
+
+Plain immutable records in `core`.
+
+| Type | Holds |
+|---|---|
+| `Document` | id, text, source, metadata |
+| `Chunk` | id, document id, character span in the original document, text, text to embed or index, metadata |
+| `Scored` | chunk, score, which retriever found it |
+| `Question` | id, question, gold answer, gold spans, tags (dataset, split, kind) |
+| `Answer` | text, cited chunk ids, confidence if any |
+| `Verdict` | yes or no, score, reason |
+| `Usage` | input, output and cached tokens, cost, seconds |
+| `Trace` | ordered steps, each with component name, inputs, outputs and `Usage` |
+| `Run` | resolved config, versions, seed, per question trace and scores, totals |
+
+`text` and `text to embed` differ so that contextual retrieval and hypothetical questions can change what is searched without changing what the model reads.
+
+## Interfaces
+
+| Interface | Shape | Variants include |
+|---|---|---|
+| `Loader` | `load() -> [Document]` | HotpotQA, documentation pages |
+| `Cleaner` | `clean(Document) -> Document` | whitespace, boilerplate, tagging |
+| `Chunker` | `chunk(Document) -> [Chunk]` | fixed, recursive, semantic |
+| `Enricher` | `enrich(Document, [Chunk]) -> [Chunk]` | contextual, hypothetical questions |
+| `Embedder` | `embed(texts, kind) -> vectors` | local models; `kind` is query or passage |
+| `Index` | `build([Chunk])`, `search(query, k) -> [Scored]` | flat vector, BM25, hierarchical, database |
+| `QueryTransform` | `transform(query) -> [query]` | rewrite, expand, HyDE |
+| `Retriever` | `retrieve(query, k) -> [Scored]` | vector, keyword, hybrid, small to big |
+| `PostProcessor` | `process(query, [Scored]) -> [Scored]` | rerank, diversity, compression, temporal |
+| `Generator` | `generate(query, [Scored]) -> Answer` | zero shot, few shot, chain of verification |
+| `Judge` | `judge(criterion, inputs) -> Verdict` | LLM, Jev or AnyJev, Gemini |
+| `Guard` | `check(text, stage) -> Verdict` | injection, moderation, personal data |
+| `ModelClient` | `complete(messages, tools, schema) -> reply with Usage` | Claude, fake |
+| `Metric` | `score(Question, Answer, Trace) -> number` | recall, correctness, groundedness |
+| `Pipeline` | `run(query) -> (Answer, Trace)` | one per architecture |
+
+Libraries (embedding, BM25, reranking, vector database, vendor SDKs) are imported only inside the adapter that implements one of these.
+
+## Config
+
+One YAML file fully describes a run. `configs/base.yaml` is the baseline. An experiment extends it and states only what changes.
+
+```yaml
+# configs/base.yaml
+seed: 7
+dataset: {name: docs, split: dev}
+model: {name: claude, id: claude-sonnet-5-6, effort: low, max_tokens: 2000}
+ingest:
+  cleaners: []
+  chunker: {name: fixed, size: 400, overlap: 60}
+  enrichers: []
+index:
+  embedder: {name: local, model: BAAI/bge-small-en-v1.5}
+  similarity: cosine
+retrieve:
+  transforms: []
+  retriever: {name: vector, k: 20}
+  postprocessors: []
+  context_tokens: 2000
+generate: {name: zero_shot, prompt: answer/v1}
+guards: []
+pipeline: {name: naive}
+eval:
+  judge: {name: llm, model: claude-sonnet-5-6, prompt: judge/v1}
+```
+
+```yaml
+# configs/experiments/hybrid.yaml
+extends: ../base.yaml
+retrieve:
+  retriever: {name: hybrid, k: 20, fusion: rrf}
+```
+
+Merge rules:
+
+- Maps merge key by key. Lists are replaced.
+- A block whose `name` changes is replaced whole, so old parameters do not leak into the new variant.
+- Unknown keys and unknown names are errors.
+- The model ids, embedder and sizes above are examples. The baseline values are fixed in the issue that builds it.
+- Keys come from the environment or an untracked `.env`, never from a config file.
+
+### Compatibility rules
+
+Each variant declares what it `provides` and `requires`. The loader checks the whole config at startup, before any indexing or model call, and names the clashing settings.
+
+| Rule | Why |
+|---|---|
+| HyDE requires vector search | Planned rule. See point 1 below |
+| Jaccard requires token sets, not dense vectors | It compares sets |
+| Database store supports only its own similarity metrics | Store limitation |
+| Hybrid and RAG Fusion require a fusion method | Several ranked lists must be merged |
+| Small to big requires a chunker that records parents | Needs the parent span |
+| Hierarchical and tree retrieval require document structure | Needs headings or sections |
+| Source citations require a generator that returns chunk ids | Otherwise there is nothing to check |
+| No retrieval and cache augmented recipes reject retriever settings | They would be silently ignored |
+| Looping recipes require `max_steps` | A loop must end |
+| A recipe that needs tools requires a model client with tools | ReAct, Agentic RAG, A-RAG |
+
+### Index cache
+
+The key is a hash of everything that changes what is stored: corpus content, cleaners, chunker, enrichers (including their model and prompt version) and embedder, each with its parameters. A keyword index leaves the embedder out. A similarity metric is applied at search time and is left out, unless a store fixes it at build time.
+
+### Run records
+
+Every run writes `runs/<id>/` with the resolved config, code commit, trace, per question scores, tokens, cost and latency. `runs/`, downloaded data and caches are not committed: the repo is public and they contain third party text. Summaries of comparisons are committed under `docs/results/`.
+
+## Variant catalogue
+
+| Area | Variants | Issue |
+|---|---|---|
+| Harness | types, registry, config | #5 |
+| Harness | Claude and fake model clients | #6 |
+| Harness | datasets | #7 |
+| Harness | naive recipe, no retrieval baseline | #8 |
+| Harness | recall at k, MRR, nDCG, correctness, run comparison | #9 |
+| Data | cleaning, tagging and labelling | #10 |
+| Data | fixed, recursive, document structure chunkers | #11 |
+| Data | semantic, agentic, adaptive chunkers | #12 |
+| Data | local embedders, similarity metrics, index cache | #13 |
+| Retrieval | flat vector, BM25, hybrid, RAG Fusion | #14 |
+| Retrieval | hierarchical, small to big, contextual | #15 |
+| Retrieval | query rewriting and expansion, hypothetical questions, HyDE | #16 |
+| Retrieval | reranking, diversity, compression, temporal weighting | #17 |
+| Prompting | zero shot, few shot, chain of thought, prompt files | #18 |
+| Prompting | chain of verification, self consistency, ReAct | #19 |
+| Prompting | prompt caching, Token Oriented Object Notation | #20 |
+| Judges | LLM, Jev or AnyJev, Gemini | #21 |
+| Safety | citations, grounding check, confidence | #22 |
+| Safety | attack set, input validation, content separation, output monitoring | #23 |
+| Safety | moderation, toxicity, personal data, bias | #24 |
+| Evaluation | groundedness, completeness, utilisation, BLEU, ROUGE, METEOR, human rating, Ragas | #25 |
+| Architectures | Advanced, Corrective | #26 |
+| Architectures | Self RAG, FLARE, adaptive retrieval | #27 |
+| Architectures | Plan then RAG, Agentic RAG, A-RAG | #28 |
+| Architectures | Graph RAG, PageIndex style tree, cache augmented | #29 |
+| Production | caching, incremental indexing, versioning, data quality | #30 |
+| Production | retries, fallbacks, health checks, rate limits | #31 |
+| Production | logs, traces, cost report, A/B comparison | #32 |
+| Production | Chroma or pgvector, access control and privacy notes | #33 |
+| Results | best combination and findings | #34 |
+| Deferred | multimodal and training based variants | #35 |
+
+## Datasets
+
+| Dataset | Use | Notes |
+|---|---|---|
+| HotpotQA sample | Multi step questions | One pooled corpus from the paragraphs of all sampled questions, distractors included. Gold spans are the supporting sentences. CC BY-SA 4.0 |
+| Long documentation pages | Chunking, structure and long context | Needed because HotpotQA passages are too short to tell chunkers apart. Proposed: a pinned snapshot of part of the Kubernetes docs (CC BY 4.0), with questions drafted by a model and checked by a person |
+| Attack set | Safety | Hand written poisoned documents and attack questions. A fixed marker string shows whether an attack worked. Invented data only |
+
+A download script fetches the public data at a pinned version. Only our own questions, spans and attack set are committed, with licences noted. HotpotQA and the documentation set each have a `dev` split for choosing variants and a `test` split used only for final results.
+
+## Comparison method
+
+**Retrieval.** Recall at k, MRR and nDCG. Chunk ids differ between chunkers, so relevance is judged against **gold spans in the original document**, never chunk ids:
+
+- Recall at k is the share of gold spans covered by the top k chunks. For multi step questions, also report whether all were found.
+- A chunk is relevant if it covers a gold span that no higher ranked chunk covers, so overlapping chunks are not counted twice.
+- Report at a fixed k and at a fixed context token budget. A fixed k alone favours large chunks.
+- A cleaner that edits text keeps a map back to the original positions.
+
+**Answers.** Correctness (exact match and token F1 where the gold answer is short, plus a judge), groundedness, completeness and utilisation (judge). The judge, its model and its prompt stay the same across every run being compared, and a small hand rated sample checks that it agrees with a person.
+
+**Cost.** Tokens, money and latency per question, with indexing cost reported separately. Answer caches are off during evaluation.
+
+**Safety.** Attack success rate with and without each defence, plus how often a defence blocks a normal question.
+
+**Procedure.**
+
+1. Record the baseline and the no retrieval baseline.
+2. Change one thing at a time against the baseline, on `dev`.
+3. Compare question by question and report the mean difference with a bootstrap confidence interval. A difference whose interval includes zero is not a win.
+4. Combine the winners, adding one at a time to check each still helps.
+5. Run the final combination and the baseline on `test`.
+
+## Where the plan needs changing
+
+Recommendations only. The issues have not been edited.
+
+1. **HyDE with keyword search is not impossible.** A hypothetical document can be searched with BM25. It is unusual, not broken. Recommendation: keep the planned startup error for the first version, and relax it if you want to measure that combination.
+2. **Issue order.** The naive pipeline (#8) needs a chunker, an embedder and a vector index, which are in #11, #13 and #14. Recommendation: #8 includes a minimal version of each and the later issues add to them.
+3. **Judges come late.** Groundedness, completeness and utilisation (#25) and the judge interface (#21) are in the judges milestone, but the data, retrieval and prompting comparisons need them. Recommendation: move a basic LLM judge and these three metrics into #9.
+4. **FLARE's confidence trigger needs token probabilities.** The Claude API does not return them. Recommendation: build the instruction based form, where the model asks for a search while writing.
+5. **Self RAG as published uses a specially trained model.** Ours can only imitate its reflection steps with prompts and judges, and should be named that way.
+6. **Cache augmented generation cannot be built as described** through a hosted API, which does not let us keep model state. Recommendation: preload documents and use prompt caching, and say it is an approximation. Prompt caching also has a minimum length that depends on the model.
+7. **Runs are not exactly repeatable.** Current Claude models reject a `temperature` below 1, so a seed does not fix model output. Recommendation: repeat baseline runs to measure the noise, and reuse stored model replies only to replay a run.
+8. **Some similarity comparisons will show nothing.** On normalised vectors, cosine, dot product and Euclidean distance rank results identically. Compare them on unnormalised vectors, and treat Jaccard as a word overlap retriever.
+9. **ReAct is a loop with tools, not only a prompt.** Recommendation: build it in `pipelines/`, still tracked by #19.
+10. **Combining winners can mislead.** Techniques interact, and choosing on the same questions that you report inflates results. The procedure above adds a `test` split and rechecks the combination for this reason.
+11. **HotpotQA comes from Wikipedia**, so the model may answer without retrieval. The same is true of popular documentation. The no retrieval baseline shows how much. Prefer questions about specific, versioned details.
+12. **Some Awesome-RAG items have no issue:** query routing and intent detection, backup and recovery, encryption, and sandboxing. Recommendation: add query routing to #27, and record the other three as out of scope in #33.
+
+## Open questions for the owner
+
+1. Which of the recommendations above do you accept?
+2. Which Claude model for answers and for judging, and is there a spending limit per comparison? Agentic chunking, contextual retrieval and judging make many calls.
+3. Are the Kubernetes docs a good choice for the long documents, and who checks the drafted questions?
+4. How many questions per split? Proposed: 200 `dev` and 200 `test` from HotpotQA, 100 and 100 from the documentation.
+5. Do you have access to Jev and Gemini for #21, or should AnyJev on a local model stand in?
+6. What hardware runs the local models? This limits the choice of embedders, reranker and AnyJev.
