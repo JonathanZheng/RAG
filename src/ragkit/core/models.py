@@ -111,6 +111,14 @@ def _reply(result: dict, seconds: float) -> tuple[Reply, int]:
     ), cost
 
 
+class SchemaRetryError(RuntimeError):
+    """Known usage from completed attempts, even if the retry failed."""
+
+    def __init__(self, message: str, usage: Usage):
+        super().__init__(message)
+        self.usage = usage
+
+
 class DeepSeekClient:
     def __init__(
         self,
@@ -185,21 +193,31 @@ class DeepSeekClient:
         Draft202012Validator.check_schema(schema)
         validator = Draft202012Validator(schema)
         total = Usage()
-        for _ in range(2):
-            reply = self._request(path, body)
+        for attempt in range(2):
+            try:
+                reply = self._request(path, body)
+            except RuntimeError as error:
+                if not attempt:
+                    raise
+                raise SchemaRetryError(str(error), total) from error
             total = Usage(
                 **{
                     f.name: getattr(total, f.name) + getattr(reply.usage, f.name)
                     for f in fields(Usage)
                 }
             )
+            if reply.tool_calls or reply.finish_reason in (
+                "tool_calls",
+                "content_filter",
+            ):
+                return replace(reply, usage=total)
             try:
                 value = json.loads(reply.text)
             except json.JSONDecodeError:
                 continue
             if validator.is_valid(value):
                 return replace(reply, usage=total)
-        raise RuntimeError("Invalid JSON output after two attempts")
+        raise SchemaRetryError("Invalid JSON output after two attempts", total)
 
     def _request(self, path: str, body: str) -> Reply:
         maximum = self._options["max_tokens"]

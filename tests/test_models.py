@@ -1,5 +1,6 @@
 import json
 import traceback
+from copy import deepcopy
 from datetime import UTC, datetime
 from unittest.mock import Mock
 
@@ -45,7 +46,7 @@ def test_prices(post, day, hour, peak):
     assert reply.usage == Usage(
         10, 1, 8, 0.000001848, reply.usage.seconds, 0.000001848 if peak else 0.000000924
     )
-    assert reply.logprobs[0]["token"] == "OK" and reply.tool_calls[0]["id"] == "x"
+    assert reply.logprobs[0]["token"] == "OK"
     assert (
         reply.reasoning == "why"
         and reply.text == "{}"
@@ -118,8 +119,6 @@ def test_status(monkeypatch):
 
 
 def test_retry(post):
-    from copy import deepcopy
-
     bad = deepcopy(post.return_value)
     bad["choices"][0]["message"]["content"] = "[]"
     post.side_effect = [bad, post.return_value]
@@ -129,8 +128,9 @@ def test_retry(post):
 
 def test_invalid_json(post):
     post.return_value["choices"][0]["message"]["content"] = ""
-    with pytest.raises(RuntimeError, match="Invalid JSON"):
+    with pytest.raises(models.SchemaRetryError, match="Invalid JSON") as caught:
         DeepSeekClient(limit=SpendingLimit()).complete([], [], {})
+    assert caught.value.usage.input_tokens == 20
     assert post.call_count == 2
 
 
@@ -140,3 +140,33 @@ def test_extra_usage(post):
     assert client.complete([], [], None).usage.output_tokens == 300000
     with pytest.raises(RuntimeError, match="limit"):
         client.complete([], [], None)
+
+
+@pytest.mark.parametrize("reason", ["tool_calls", "content_filter"])
+@pytest.mark.parametrize("attempt", [1, 2])
+def test_schema_non_answer(post, reason, attempt):
+    if attempt == 2:
+        bad = deepcopy(post.return_value)
+        bad["choices"][0]["message"]["content"] = ""
+        post.side_effect = [bad, post.return_value]
+    choice = post.return_value["choices"][0]
+    choice["finish_reason"] = reason
+    choice["message"]["content"] = None
+    calls = [{"id": "x"}] if reason == "tool_calls" else []
+    choice["message"]["tool_calls"] = calls
+    reply = DeepSeekClient(limit=SpendingLimit()).complete(
+        [], [{"type": "function"}], {"type": "object"}
+    )
+    assert reply.finish_reason == reason and reply.tool_calls == tuple(calls)
+    assert reply.usage.input_tokens == 10 * attempt and post.call_count == attempt
+
+
+@pytest.mark.parametrize("failure", ["limit", "transport"])
+def test_failed_retry_usage(post, failure):
+    post.return_value["choices"][0]["message"]["content"] = ""
+    post.side_effect = [post.return_value, RuntimeError("transport")]
+    limit = SpendingLimit("0.3169728" if failure == "limit" else "0.50")
+    with pytest.raises(models.SchemaRetryError, match=failure) as caught:
+        DeepSeekClient(limit=limit).complete([], [], {})
+    assert caught.value.usage.input_tokens == 10
+    assert caught.value.usage.cost == 0.000001848

@@ -23,7 +23,6 @@ def post(monkeypatch):
                     "message": {
                         "content": "{}",
                         "reasoning_content": "why",
-                        "tool_calls": [{"id": "x"}],
                     },
                     "logprobs": {"content": [{"token": "OK"}]},
                     "finish_reason": "stop",
