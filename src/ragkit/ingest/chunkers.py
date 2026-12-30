@@ -27,9 +27,21 @@ class DocumentStructure:
     """Keep each Markdown heading with its section and retain any preamble."""
 
     def chunk(self, document: Document) -> list[Chunk]:
-        starts = [
-            m.start() for m in re.finditer(r"(?m)^ {0,3}#{1,6}[ \t]+", document.text)
-        ]
+        starts = []
+        fence = None
+        offset = 0
+        for line in document.text.splitlines(keepends=True):
+            if fence:
+                if fence.fullmatch(line.rstrip("\r\n")):
+                    fence = None
+            elif match := re.match(r" {0,3}(`{3,}|~{3,})(.*)", line):
+                marker = match[1]
+                # Backtick fence info strings cannot contain a backtick.
+                if marker[0] == "~" or "`" not in match[2]:
+                    fence = re.compile(r" {0,3}" + marker + marker[0] + r"*[ \t]*")
+            elif re.match(r" {0,3}#{1,6}[ \t]+", line):
+                starts.append(offset)
+            offset += len(line)
         return make_chunks(
             document, zip([0, *starts], [*starts, len(document.text)], strict=True)
         )

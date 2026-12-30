@@ -80,3 +80,34 @@ def test_registration():
         for size, overlap in [(0, 0), (3, -1), (3, 3)]:
             with pytest.raises(ValueError):
                 variant.validate({"size": size, "overlap": overlap})
+
+
+@pytest.mark.parametrize("marker", ["```", "~~~", "````", "~~~~"])
+def test_fenced_comments_are_not_headings(marker):
+    intro = f"intro\n{marker}sh\n# comment\n{marker}\n"
+    text = intro + "# Real"
+    chunks = DocumentStructure().chunk(Document("d", text, "docs"))
+    assert [c.text for c in chunks] == [intro, "# Real"]
+    assert [c.span for c in chunks] == [
+        Span("d", 0, len(intro)),
+        Span("d", len(intro), len(text)),
+    ]
+
+
+def test_only_matching_fence_closes_example():
+    text = "  ~~~~sh\n~~~\n```\n~~~~ trailing\n# comment\n  ~~~~~\n# Real"
+    assert [c.text for c in DocumentStructure().chunk(Document("d", text, "docs"))] == [
+        text[:-6],
+        "# Real",
+    ]
+
+
+@pytest.mark.parametrize("name", ["fixed", "recursive"])
+def test_window_defaults(name):
+    registry = Registry()
+    register_chunkers(registry)
+    variant = registry.lookup("ingest.chunker", name)
+    assert not variant.required_params
+    variant.validate({})
+    chunks = variant.implementation().chunk(Document("d", "a" * 401, "docs"))
+    assert [c.span for c in chunks] == [Span("d", 0, 400), Span("d", 400, 401)]
