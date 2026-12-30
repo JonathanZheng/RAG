@@ -118,6 +118,7 @@ class Usage:
     cached_tokens: int = 0
     cost: float = 0
     seconds: float = 0
+    billed_cost: float = 0
 
 
 @dataclass(frozen=True)

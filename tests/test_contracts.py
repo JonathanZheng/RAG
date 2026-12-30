@@ -9,6 +9,7 @@ from math import isfinite
 import pytest
 
 from ragkit.core import interfaces as api
+from ragkit.core.models import DeepSeekClient, FakeClient, SpendingLimit
 from ragkit.core.types import (
     Answer,
     Chunk,
@@ -121,11 +122,6 @@ class FakeJudge:
 class FakeGuard:
     def check(self, text, stage):
         return Verdict(True, 1.0, "ok")
-
-
-class FakeClient:
-    def complete(self, messages, tools, schema, *, logprobs=False, prefix=None):
-        return Reply("Blue", Usage())
 
 
 class FakeMetric:
@@ -276,8 +272,10 @@ def test_guard(factory):
         check_verdict(guard.check(DOC.text, stage))
 
 
-@pytest.mark.parametrize("factory", [FakeClient])
-def test_client(factory):
+@pytest.mark.parametrize(
+    "factory", [FakeClient, lambda: DeepSeekClient(limit=SpendingLimit())]
+)
+def test_client(factory, post):
     client: api.ModelClient = factory()
     reply = client.complete([{"role": "user", "content": QUERY.text}], [], None)
     assert isinstance(reply, Reply) and isinstance(reply.usage, Usage)
