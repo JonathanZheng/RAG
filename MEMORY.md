@@ -6,3 +6,4 @@ Durable facts, one per line. Put details in `memory/` and point to them from her
 - `CLAUDE.md` is a symlink to `AGENTS.md`, so edit `AGENTS.md`.
 - Every task has a GitHub issue in a milestone.
 - Dense cache keys include the pinned model and tokenizer hashes, truncation length and passage version. Bump the version when preprocessing or pooling changes.
+- Snapshot completed model steps even when a question fails. Incomplete runs use those steps to total usage.

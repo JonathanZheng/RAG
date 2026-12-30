@@ -48,16 +48,15 @@ class Baseline:
         self.generator = generator(self.recorder)
         self.retriever = retriever
         self.k = k
-        self.transform_client = transform_client
+        self.steps = self.recorder.steps
+        if transform_client:
+            transform_client.steps = self.steps
 
     def retrieve(self, query, steps):
         ranked = []
         if self.retriever is not None:
             start = perf_counter()
             ranked = self.retriever.retrieve(query, self.k)
-            if self.transform_client:
-                steps.extend(self.transform_client.steps)
-                self.transform_client.steps.clear()
             steps.append(
                 Step(
                     "retrieve",
@@ -69,11 +68,10 @@ class Baseline:
         return ranked
 
     def run(self, query: Query) -> tuple[Answer, Trace]:
-        steps = []
+        steps = self.steps
+        steps.clear()
         ranked = self.retrieve(query, steps)
-        self.recorder.steps.clear()
         answer = self.generator.generate(query, ranked)
-        steps.extend(self.recorder.steps)
         steps.append(
             Step(
                 "answer",

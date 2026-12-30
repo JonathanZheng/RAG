@@ -59,6 +59,12 @@ class SelfConsistency(ChainOfThought):
         self.n = n
 
     def generate(self, query, results):
-        samples = [self.ask(self.prompt, query, results).strip() for _ in range(self.n)]
+        samples = []
+        for _ in range(self.n):
+            reply = self.client.complete(messages(self.prompt, query, results), [], None)
+            if reply.finish_reason in (None, "stop") and reply.text.strip():
+                samples.append(reply.text.strip())
+        if not samples:
+            return Answer("")
         votes = Counter(text.casefold() for text in samples)
         return Answer(max(samples, key=lambda text: votes[text.casefold()]))

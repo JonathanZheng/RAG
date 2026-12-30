@@ -89,3 +89,33 @@ def test_react(limit):
     )
     if limit > 1:
         assert "city" in client.calls[1][0][1]["content"]
+
+
+@pytest.mark.parametrize(
+    "entry", [None, "search", {"function": {"name": "search", "arguments": "{"}}]
+)
+def test_invalid_tool_entry(entry):
+    class Search:
+        def retrieve(self, query, k):
+            return []
+
+    client = FakeClient(
+        [Reply("", Usage(), tool_calls=(entry,)), Reply("Paris", Usage())]
+    )
+    answer, trace = ReAct(client, Search(), 1, max_steps=2).run(QUERY)
+    assert answer.text == "Paris"
+    assert [step.component for step in trace.steps] == [
+        "retrieve",
+        "react",
+        "generate",
+        "answer",
+    ]
+
+
+@pytest.mark.parametrize("text,reason", [("  ", "stop"), ("Par", "length")])
+def test_incomplete_samples_do_not_outvote_answer(text, reason):
+    from ragkit.generate.prompting import SelfConsistency
+
+    bad = Reply(text, Usage(), finish_reason=reason)
+    client = FakeClient([bad, bad, Reply("Paris", Usage())])
+    assert SelfConsistency(client).generate(QUERY, []).text == "Paris"

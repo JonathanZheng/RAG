@@ -1,4 +1,5 @@
 import json
+from collections.abc import Mapping
 
 from ragkit.core.types import Query
 from ragkit.generate.prompting import messages
@@ -21,6 +22,7 @@ class ReAct(Baseline):
     def __init__(self, client, *args, max_steps, **kwargs):
         super().__init__(client, *args, **kwargs)
         self.planner = RecordingClient(client, "react")
+        self.planner.steps = self.steps
         self.max_steps = max_steps
 
     def retrieve(self, query, steps):
@@ -29,12 +31,10 @@ class ReAct(Baseline):
         for _ in range(self.max_steps):
             prompt = messages("react", query, hits.values(), searches=searches)
             reply = self.planner.complete(prompt, [SEARCH], None)
-            steps.extend(self.planner.steps)
-            self.planner.steps.clear()
-            if not reply.tool_calls:
+            if not reply.tool_calls or not isinstance(reply.tool_calls[0], Mapping):
                 break
             function = reply.tool_calls[0].get("function")
-            if not isinstance(function, dict) or function.get("name") != "search":
+            if not isinstance(function, Mapping) or function.get("name") != "search":
                 break
             try:
                 args = json.loads(function.get("arguments", ""))

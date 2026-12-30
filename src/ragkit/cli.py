@@ -209,8 +209,10 @@ def execute(config, dataset, client, embedder=None, *, score=False):
     complete = False
     try:
         for question in dataset.load_questions():
-            answer, trace = pipeline.run(Query(question.question))
-            traces[question.id] = trace
+            try:
+                answer, trace = pipeline.run(Query(question.question))
+            finally:
+                traces[question.id] = Trace(tuple(pipeline.steps))
             if score:
                 metrics = (
                     score_retrieval(question, trace, originals, documents, chunks)
