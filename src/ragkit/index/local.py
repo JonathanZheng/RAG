@@ -16,7 +16,12 @@ class BGE:
     tokenizer_hash = "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
     model_hash = "828e1496d7fabb79cfa4dcd84fa38625c0d3d21da474a00f08db0f559940cf35"
     length = 512
+    passage_version = "cls-v1"  # Bump for passage preprocessing or pooling changes.
     instruction = "Represent this sentence for searching relevant passages: "
+
+    @property
+    def passage_revision(self):
+        return self.model_hash, self.tokenizer_hash, self.length, self.passage_version
 
     def __init__(self):
         from onnxruntime import InferenceSession
@@ -59,6 +64,7 @@ class MiniLM(BGE):
     tokenizer_hash = "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037"
     model_hash = "6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452"
     length = 256
+    passage_version = "masked-mean-v1"
     instruction = ""
 
     def pool(self, hidden, mask):

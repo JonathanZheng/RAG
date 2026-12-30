@@ -5,3 +5,4 @@ Durable facts, one per line. Put details in `memory/` and point to them from her
 - The GitHub repo is JonathanZheng/RAG and its default branch is `main`.
 - `CLAUDE.md` is a symlink to `AGENTS.md`, so edit `AGENTS.md`.
 - Every task has a GitHub issue in a milestone.
+- Dense cache keys include the pinned model and tokenizer hashes, truncation length and passage version. Bump the version when preprocessing or pooling changes.

@@ -14,7 +14,7 @@ def cached_build(index, chunks, documents, config, *, dense):
         1,
         config["ingest"],
         settings["store"],
-        settings["embedder"] if dense else None,
+        (settings["embedder"], index.embedder.passage_revision) if dense else None,
     ]:
         key.update(json.dumps(item, sort_keys=True).encode())
     for record in (*documents, *chunks):

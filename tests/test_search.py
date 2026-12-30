@@ -18,7 +18,7 @@ from ragkit.core.types import (
     Usage,
 )
 from ragkit.index.keyword import KeywordIndex, jaccard
-from ragkit.index.local import MiniLM, VectorIndex, cosine, dot, euclidean
+from ragkit.index.local import BGE, MiniLM, VectorIndex, cosine, dot, euclidean
 from ragkit.index.rows import cached_build
 from ragkit.retrieve.fusion import RRF
 
@@ -27,9 +27,14 @@ A = Chunk("a", Span("d", 0, 4), "rain", ("rain", "sun moon"), {"tags": ["sky"]})
 B = Chunk("b", Span("e", 0, 3), "sun", ("sun",))
 
 
-class Embeddings:
+class Embeddings(BGE):
+    def __init__(self):
+        self.calls = 0
+        self.value = 1
+
     def embed(self, texts, kind):
-        return [[1, float(text == "sun")] for text in texts]
+        self.calls += 1
+        return [[self.value, float(text == "sun")] for text in texts]
 
 
 @pytest.mark.parametrize(
@@ -77,9 +82,11 @@ def test_cache_key(tmp_path, monkeypatch):
     config = load_config(CONFIGS / "base.yaml", registry())
     docs = [Document("d", "rain", "source")]
 
+    embedder = Embeddings()
+
     def build():
-        cached_build(VectorIndex(Embeddings()), [A], docs, config, dense=True)
-        return len(list(Path(".cache/index").iterdir()))
+        cached_build(VectorIndex(embedder), [A], docs, config, dense=True)
+        return embedder.calls
 
     assert build() == 1
     config["index"]["similarity"] = "dot"
@@ -92,6 +99,36 @@ def test_cache_key(tmp_path, monkeypatch):
     assert build() == 4
     docs.clear()
     assert build() == 5
+
+
+@pytest.mark.parametrize(
+    "field", ["model_hash", "tokenizer_hash", "length", "passage_version"]
+)
+def test_same_name_revision(tmp_path, monkeypatch, field):
+    monkeypatch.chdir(tmp_path)
+    config = load_config(CONFIGS / "base.yaml", registry())
+    docs = [Document("d", "rain", "source")]
+    embedder = Embeddings()
+
+    def vector():
+        index = VectorIndex(embedder)
+        cached_build(index, [A], docs, config, dense=True)
+        return index.rows[0][1].tolist()
+
+    assert vector() == [1, 0]
+    cached_build(KeywordIndex(), [A], docs, config, dense=False)
+    setattr(embedder, field, 2)
+    embedder.value = 2
+    assert vector() == [2, 0]
+    assert vector() == [2, 0]
+    assert embedder.calls == 2
+    config["index"]["embedder"]["name"] = "minilm_l6_v2"
+    keyword = KeywordIndex()
+    monkeypatch.setattr(
+        keyword, "build", lambda _: pytest.fail("rebuilt keyword index")
+    )
+    cached_build(keyword, [A], docs, config, dense=False)
+    assert keyword.search(Query("rain"), 1)[0].chunk == A
 
 
 class Data:
