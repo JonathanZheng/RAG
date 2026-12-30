@@ -132,7 +132,7 @@ def test_failed_question_preserves_paid_work(tmp_path, monkeypatch):
     (path,) = Path("runs").glob("*/run.json")
     result = json.loads(path.read_text())
     assert result["complete"] is False
-    assert list(result["traces"]) == ["0"]
+    assert [s["component"] for s in result["traces"]["1"]["steps"]] == ["retrieve"]
     assert result["traces"]["0"]["steps"][-1]["outputs"]["answer"]["text"] == "first"
     assert result["totals"]["cost"] == usage.cost
     assert result["totals"]["billed_cost"] == usage.billed_cost
@@ -173,3 +173,24 @@ ingest:
     )
     assert chunks[0]["span"]["start"] == 10
     assert chunks[0]["metadata"]["tags"] == ["guide"]
+
+
+@pytest.mark.parametrize("react", [False, True])
+def test_interrupted_generation(tmp_path, monkeypatch, react):
+    config = load_config(CONFIGS / "experiments/self_consistency.yaml", registry())
+    monkeypatch.chdir(tmp_path)
+    replies = []
+    expected = ["retrieve", "generate"]
+    if react:
+        config["pipeline"] = {"name": "react", "max_steps": 2}
+        replies.append(Reply("DONE", Usage(input_tokens=8)))
+        expected.insert(1, "react")
+    replies.append(Reply("first", Usage(input_tokens=42, billed_cost=0.001)))
+    with pytest.raises(RuntimeError, match="script exhausted"):
+        execute(config, Data(), FakeClient(replies), Embedder())
+    (path,) = Path("runs").glob("*/run.json")
+    result = json.loads(path.read_text())
+    assert not result["complete"]
+    assert [step["component"] for step in result["traces"]["0"]["steps"]] == expected
+    assert result["totals"]["input_tokens"] == (50 if react else 42)
+    assert result["totals"]["billed_cost"] == 0.001

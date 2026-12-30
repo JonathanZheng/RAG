@@ -1,0 +1,1 @@
+Given the question and draft, list short factual questions that independently test the claims in the draft. Return questions only.

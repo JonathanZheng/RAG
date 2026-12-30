@@ -14,12 +14,20 @@ from ragkit.core.types import Query, Run, Trace, Usage
 from ragkit.eval.datasets import register_datasets
 from ragkit.eval.metrics import evaluate
 from ragkit.eval.metrics import retrieval as score_retrieval
+from ragkit.generate.prompting import (
+    ChainOfThought,
+    ChainOfVerification,
+    FewShot,
+    SelfConsistency,
+    ZeroShot,
+)
 from ragkit.index.keyword import KeywordIndex, bm25, jaccard
 from ragkit.index.local import BGE, MiniLM, VectorIndex, cosine, dot, euclidean
 from ragkit.index.rows import cached_build
 from ragkit.ingest.chunkers import register_chunkers
 from ragkit.ingest.cleaners import register_cleaners
-from ragkit.pipelines.baseline import Baseline, Direct, RecordingClient
+from ragkit.pipelines.baseline import Baseline, RecordingClient
+from ragkit.pipelines.react import ReAct
 from ragkit.retrieve.fusion import RRF, Hybrid, MultiQuery, Transformed
 from ragkit.retrieve.vector import VectorRetriever
 
@@ -67,24 +75,42 @@ def registry():
                 ),
             ),
         )
-    r.register("generate", "direct", Variant(Direct))
+    r.register("generate", "direct", Variant(ZeroShot))
+    r.register("generate", "zero_shot", Variant(ZeroShot))
+    r.register("generate", "few_shot", Variant(FewShot))
+    r.register("generate", "chain_of_thought", Variant(ChainOfThought))
+    r.register("generate", "chain_of_verification", Variant(ChainOfVerification))
+    r.register(
+        "generate",
+        "self_consistency",
+        Variant(
+            SelfConsistency, {"n": int}, requires=frozenset({"positive_temperature"})
+        ),
+    )
     common = {"dataset", "model", "generate", "seed"}
     unsupported = {"eval", "retrieve.context_tokens"}
+    retrieval = common | {
+        "ingest.chunker",
+        "index.similarity",
+        "index.store",
+        "retrieve.retriever",
+    }
+    r.register(
+        "pipeline",
+        "react",
+        Variant(
+            ReAct,
+            {"max_steps": int},
+            frozenset({"max_steps"}),
+            requires=frozenset(retrieval | {"model:tools"}),
+            excludes=frozenset(unsupported),
+        ),
+    )
     r.register(
         "pipeline",
         "naive",
         Variant(
-            Baseline,
-            requires=frozenset(
-                common
-                | {
-                    "ingest.chunker",
-                    "index.similarity",
-                    "index.store",
-                    "retrieve.retriever",
-                }
-            ),
-            excludes=frozenset(unsupported),
+            Baseline, requires=frozenset(retrieval), excludes=frozenset(unsupported)
         ),
     )
     r.register(
@@ -104,9 +130,11 @@ def execute(config, dataset, client, embedder=None, *, score=False):
     retriever = None
     k = 0
     indexing = 0
-    if config["pipeline"]["name"] == "naive":
+    r = registry()
+    recipe = config["pipeline"].copy()
+    pipeline_type = r.lookup("pipeline", recipe.pop("name")).implementation
+    if "retrieve" in config:
         start = perf_counter()
-        r = registry()
 
         def component(slot, block):
             params = block.copy()
@@ -164,7 +192,16 @@ def execute(config, dataset, client, embedder=None, *, score=False):
             retriever = Transformed(retriever, transforms, fusion)
         indexing = perf_counter() - start
         k = config["retrieve"]["retriever"]["k"]
-    pipeline = Baseline(client, retriever, k, transform_client)
+    generation = config["generate"].copy()
+    generator = r.lookup("generate", generation.pop("name")).implementation
+    pipeline = pipeline_type(
+        client,
+        retriever,
+        k,
+        transform_client,
+        generator=lambda recorder: generator(recorder, **generation),
+        **recipe,
+    )
     traces = {}
     scores = {}
     if score:
@@ -172,8 +209,10 @@ def execute(config, dataset, client, embedder=None, *, score=False):
     complete = False
     try:
         for question in dataset.load_questions():
-            answer, trace = pipeline.run(Query(question.question))
-            traces[question.id] = trace
+            try:
+                answer, trace = pipeline.run(Query(question.question))
+            finally:
+                traces[question.id] = Trace(tuple(pipeline.steps))
             if score:
                 metrics = (
                     score_retrieval(question, trace, originals, documents, chunks)
