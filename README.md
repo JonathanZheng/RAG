@@ -66,3 +66,29 @@ smaller bound on framing, so the client keeps the full context reservation.
 If a question fails, the run file records `complete: false` and keeps
 the traces and totals of completed questions before propagating the error.
 Successful runs record `complete: true`.
+
+### Search experiments
+
+Start from `configs/base.yaml`. Vector search uses raw BGE embeddings with
+`index.similarity` set to `cosine`, `dot` or `euclidean` (negative distance).
+For masked mean pooling with all-MiniLM-L6-v2, set `index.embedder` to
+`{name: minilm_l6_v2}`. The adapter checks both files against pinned SHA-256
+digests before loading and truncates at 256 tokens.
+
+```sh
+mkdir -p downloads/minilm
+base=https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+curl -fL "$base/tokenizer.json" -o downloads/minilm/tokenizer.json
+curl -fL "$base/onnx/model.onnx" -o downloads/minilm/model.onnx
+```
+
+Under `configs/experiments/`:
+
+- `keyword.yaml` runs BM25 without embeddings. Set the similarity to `jaccard` for word set overlap.
+- `hybrid.yaml` combines vector and BM25 rankings using reciprocal rank fusion.
+- `rag_fusion.yaml` makes an additional model call to generate alternative queries. It fuses their rankings with the original query using the sum of 1 / (60 + rank) per chunk. The generator receives the original question.
+
+Indexes in `.cache/index/` contain corpus text. Keep them private and remove
+the directory to force rebuilding. Search metrics share the same stored
+features. Changes to the corpus, ingest settings, chunks or store invalidate
+both indexes. Changing the embedding model invalidates only the vector index.

@@ -1,0 +1,4 @@
+extends: ../base.yaml
+retrieve:
+  transforms: [{name: multi_query, n: 3}]
+  fusion: {name: rrf}

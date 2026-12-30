@@ -42,11 +42,18 @@ class Direct:
 
 
 class Baseline:
-    def __init__(self, client: ModelClient, retriever: Retriever | None = None, k=0):
+    def __init__(
+        self,
+        client: ModelClient,
+        retriever: Retriever | None = None,
+        k=0,
+        transform_client=None,
+    ):
         self.recorder = RecordingClient(client, "generate")
         self.generator = Direct(self.recorder)
         self.retriever = retriever
         self.k = k
+        self.transform_client = transform_client
 
     def run(self, query: Query) -> tuple[Answer, Trace]:
         steps = []
@@ -54,6 +61,9 @@ class Baseline:
         if self.retriever is not None:
             start = perf_counter()
             ranked = self.retriever.retrieve(query, self.k)
+            if self.transform_client:
+                steps.extend(self.transform_client.steps)
+                self.transform_client.steps.clear()
             steps.append(
                 Step(
                     "retrieve",

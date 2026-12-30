@@ -1,0 +1,4 @@
+extends: ../base.yaml
+retrieve:
+  retriever: {name: hybrid, k: 5}
+  fusion: {name: rrf}

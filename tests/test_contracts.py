@@ -23,9 +23,13 @@ from ragkit.core.types import (
     Usage,
     Verdict,
 )
+from ragkit.index.keyword import KeywordIndex, jaccard
+from ragkit.index.local import BGE, MiniLM, VectorIndex
 from ragkit.ingest.chunkers import DocumentStructure, Recursive
 from ragkit.ingest.cleaners import Boilerplate, Tagging, Whitespace
 from ragkit.ingest.fixed import Fixed
+from ragkit.retrieve.fusion import RRF, Hybrid, MultiQuery
+from ragkit.retrieve.vector import VectorRetriever
 
 DOC = Document("d", "Blue sky.", "sample")
 CHUNK = Chunk("c", Span("d", 0, 9), DOC.text, ("Blue sky.", "Sky color"))
@@ -64,7 +68,7 @@ class FakeEnricher:
 
 class FakeEmbedder:
     def embed(self, texts, kind):
-        return [[1.0] for text in texts]
+        return [[1.0, float(text == QUERY.text)] for text in texts]
 
 
 class FakeIndex:
@@ -192,7 +196,21 @@ def test_enricher(factory):
     assert chunk.search_texts
 
 
-@pytest.mark.parametrize("factory", [FakeEmbedder])
+def offline_model(adapter):
+    from types import SimpleNamespace
+
+    model = adapter.__new__(adapter)
+    token = SimpleNamespace(ids=[1], attention_mask=[1], type_ids=[0])
+    model.tokenizer = SimpleNamespace(encode_batch=lambda texts: [token] * len(texts))
+    model.model = SimpleNamespace(
+        run=lambda _, inputs: [inputs["input_ids"][:, :, None]]
+    )
+    return model
+
+
+@pytest.mark.parametrize(
+    "factory", [FakeEmbedder, lambda: offline_model(BGE), lambda: offline_model(MiniLM)]
+)
 def test_embedder(factory):
     embedder: api.Embedder = factory()
     (q,) = embedder.embed([QUERY.text], "query")
@@ -211,7 +229,15 @@ def ranked(results):
     return {r.chunk.id for r in results}
 
 
-@pytest.mark.parametrize("factory", [FakeIndex])
+@pytest.mark.parametrize(
+    "factory",
+    [
+        FakeIndex,
+        lambda: VectorIndex(FakeEmbedder()),
+        KeywordIndex,
+        lambda: KeywordIndex(jaccard),
+    ],
+)
 def test_index(factory):
     index: api.Index = factory()
     index.build([OTHER])
@@ -223,7 +249,13 @@ def test_index(factory):
     assert ranked(index.search(QUERY, 2)) == {"other"}
 
 
-@pytest.mark.parametrize("factory", [FakeTransform])
+@pytest.mark.parametrize(
+    "factory",
+    [
+        FakeTransform,
+        lambda: MultiQuery(FakeClient([Reply('{"queries":["blue"]}', Usage())]), 1),
+    ],
+)
 def test_transform(factory):
     transform: api.QueryTransform = factory()
     queries = transform.transform(QUERY)
@@ -233,14 +265,32 @@ def test_transform(factory):
     )
 
 
-@pytest.mark.parametrize("factory", [FakeRetriever])
+def searcher(mode):
+    vector = VectorIndex(FakeEmbedder())
+    keyword = KeywordIndex()
+    for index in (vector, keyword):
+        index.build([OTHER, CHUNK])
+    if mode == "hybrid":
+        return Hybrid(vector, keyword, RRF())
+    return VectorRetriever(vector if mode == "vector" else keyword)
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        FakeRetriever,
+        lambda: searcher("vector"),
+        lambda: searcher("keyword"),
+        lambda: searcher("hybrid"),
+    ],
+)
 def test_retriever(factory):
     retriever: api.Retriever = factory()
     assert ranked(retriever.retrieve(QUERY, 2)) == {"c", "other"}
     assert ranked(retriever.retrieve(QUERY, 1)) == {"c"}
 
 
-@pytest.mark.parametrize("factory", [FakeFusion])
+@pytest.mark.parametrize("factory", [FakeFusion, RRF])
 def test_fusion(factory):
     fusion: api.Fusion = factory()
     assert ranked(fusion.fuse([[HIT], [SECOND], [HIT]])) == {"c", "other"}

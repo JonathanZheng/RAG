@@ -107,7 +107,7 @@ def _settings(path, block):
             not thinking or block["effort"] not in ("low", "high", "max")
         ):
             raise ValueError(f"{path}.effort needs thinking and low, high or max")
-    for key in ("max_steps", "max_tokens", "k"):
+    for key in ("max_steps", "max_tokens", "k", "n"):
         if key in block and block[key] <= 0:
             raise ValueError(f"{path}.{key} must be positive")
 
