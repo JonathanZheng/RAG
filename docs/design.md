@@ -19,7 +19,7 @@ The project has two layers:
 
 Modular RAG is the base design, not a variant. Naive RAG is the simplest recipe.
 
-Python, local embedding models, and a swappable model client that starts with Claude. Tests use a fake model client, a fake embedder and a fake reranker, including in the contract suites, so they need no network, API key or downloaded weights.
+Python, local embedding models, and a swappable model client that starts with [DeepSeek](#model). Tests use a fake model client, a fake embedder and a fake reranker, including in the contract suites, so they need no network, API key or downloaded weights.
 
 ## Layout
 
@@ -79,15 +79,34 @@ Plain immutable records in `core`.
 | `PostProcessor` | `process(query, [Scored]) -> [Scored]` | rerank, diversity, compression, temporal |
 | `ContextFormat` | `format([Scored]) -> text` | plain, Token Oriented Object Notation |
 | `Generator` | `generate(query, [Scored]) -> Answer` | zero shot, few shot, chain of verification |
-| `Judge` | `judge(criterion, inputs) -> Verdict` | LLM, Jev or AnyJev, Gemini |
+| `Judge` | `judge(criterion, inputs) -> Verdict` | LLM, AnyJev |
 | `Guard` | `check(text, stage) -> Verdict`, stage is input, documents or output | injection, moderation, personal data |
-| `ModelClient` | `complete(messages, tools, schema) -> reply with Usage` | Claude, fake |
+| `ModelClient` | `complete(messages, tools, schema) -> reply with Usage` | DeepSeek, fake |
 | `Metric` | `score(Question, Answer, Trace, documents, indexed chunks) -> number` | recall, correctness, groundedness |
 | `Pipeline` | `run(query) -> (Answer, Trace)` | one per architecture |
 
 One shared retrieval step in `retrieve/` runs the transforms, calls the retriever once per resulting query and merges all ranked lists with `Fusion`. A hybrid retriever merges its two lists the same way. A HyDE query has kind passage, so it is embedded as a passage. Post processors and generators get the user's original question.
 
 Libraries (embedding, BM25, reranking, vector database, vendor SDKs) are imported only inside the adapter that implements one of these.
+
+## Model
+
+Answers and judging use DeepSeek V4.1 Flash. Taken from the official docs on 30 December 2026 ([pricing](https://api-docs.deepseek.com/quick_start/pricing/), [chat completions](https://api-docs.deepseek.com/api/create-chat-completion/), [thinking](https://api-docs.deepseek.com/guides/thinking_mode/), [caching](https://api-docs.deepseek.com/guides/kv_cache/), [safety](https://api-docs.deepseek.com/guides/safety/)). No API call has been made to confirm any of it; #6 does that.
+
+| Item | Value |
+|---|---|
+| Model id | `deepseek-flash`, served by DeepSeek-V4.1-Flash-1214. There is no dated id to pin |
+| Base URL | `https://api.deepseek.com` (OpenAI format, the one we use) |
+| Price per million tokens, peak | input $0.30, cached input $0.006, output $1.20 |
+| Price per million tokens, off peak | half of peak. Peak is 01:00 to 04:00 and 06:00 to 10:00 UTC on weekdays, except Chinese public holidays |
+| Thinking | On by default, effort `low`, `high` (default) or `max`; can be disabled. Reasoning is returned apart from the answer |
+| Temperature | 0 to 2 with thinking disabled. No effect with thinking on. No `seed` parameter |
+| Logprobs | `logprobs` and up to 20 `top_logprobs` per token are documented. The docs do not say how they behave with thinking on |
+| Caching | Automatic prefix cache on disk, best effort, cleared after hours to days. No switch and no documented minimum length. Usage reports hit and miss tokens |
+| Structured output | JSON mode, which can return blank content, and strict tool calls on a beta URL |
+| Moderation | Built in on input and output. `safety_check` sets `low` (default) or `high`; there is no off |
+
+The model can change under the same id, so each run records the date and the returned `system_fingerprint`, and the baseline is rerun when the model version changes. The client validates JSON output and retries. The key is read from `DEEPSEEK_API_KEY`; [`.env.example`](../.env.example) names it.
 
 ## Config
 
@@ -97,7 +116,7 @@ One YAML file fully describes a run. `configs/base.yaml` is the baseline. An exp
 # configs/base.yaml
 seed: 7
 dataset: {name: docs, split: dev}
-model: {name: claude, id: claude-sonnet-5-6, effort: low, max_tokens: 2000, prompt_cache: false}
+model: {name: deepseek, id: deepseek-flash, thinking: false, temperature: 0, max_tokens: 2000}
 ingest:
   cleaners: []
   chunker: {name: fixed, size: 400, overlap: 60}
@@ -120,7 +139,7 @@ generate:
 guards: []
 pipeline: {name: naive}
 eval:
-  judge: {name: llm, model: claude-sonnet-5-6, prompt: judge/v1}
+  judge: {name: llm, model: deepseek-flash, thinking: false, temperature: 0, prompt: judge/v1}
   repeats: 3
 ```
 
@@ -147,7 +166,7 @@ index: null
 retrieve: null
 ```
 
-`index.store` picks the vector store; keyword and hybrid retrievers also build a BM25 index. `generate.separate_content` turns on the separation of documents from instructions (#23). Guards run in the order listed, each at its own stage.
+`index.store` picks the vector store; keyword and hybrid retrievers also build a BM25 index. `generate.separate_content` turns on the separation of documents from instructions (#23). Guards run in the order listed, each at its own stage. Thinking is off in the baseline, so that temperature applies and chain of thought prompting has something to add. A variant may turn it on, and self consistency needs a temperature above 0.
 
 Merge rules:
 
@@ -188,7 +207,7 @@ Every run writes `runs/<id>/` with the resolved config, code commit, trace, per 
 | Area | Variants | Issue |
 |---|---|---|
 | Harness | types, registry, config | #5 |
-| Harness | Claude and fake model clients | #6 |
+| Harness | DeepSeek and fake model clients | #6 |
 | Harness | datasets | #7 |
 | Harness | naive recipe, no retrieval baseline | #8 |
 | Harness | recall at k, MRR, nDCG, correctness, run comparison | #9 |
@@ -203,7 +222,7 @@ Every run writes `runs/<id>/` with the resolved config, code commit, trace, per 
 | Prompting | zero shot, few shot, chain of thought, prompt files | #18 |
 | Prompting | chain of verification, self consistency, ReAct | #19 |
 | Prompting | prompt caching, Token Oriented Object Notation | #20 |
-| Judges | LLM, Jev or AnyJev, Gemini | #21 |
+| Judges | LLM, AnyJev on a local model. Jev and Gemini are out: no free access | #21 |
 | Safety | citations, grounding check, confidence | #22 |
 | Safety | attack set, input validation, content separation, output monitoring | #23 |
 | Safety | moderation, toxicity, personal data, bias | #24 |
@@ -242,11 +261,11 @@ A download script fetches the public data at a pinned version. Only our own ques
 - If k chunks do not fill the budget, retrieval asks for more until they do or the index runs out. The chunk that would cross the budget is left out, both in scoring and in the context.
 - Scores are taken on the ranked list after reranking, diversity and temporal weighting, and before compression. Compression is judged on answers and tokens only.
 
-**Answers.** Correctness (token F1 on HotpotQA, a judge on the documentation; exact match is also reported), groundedness, completeness and utilisation (judge). The judge, its model and its prompt stay the same across every run being compared, and a small hand rated sample checks that it agrees with a person.
+**Answers.** Correctness (token F1 on HotpotQA, a judge on the documentation; exact match is also reported), groundedness, completeness and utilisation (judge). The judge, its model and its prompt stay the same across every run being compared, and a small hand rated sample checks that it agrees with a person. That check matters more here because the same model answers and judges, and may favour its own style.
 
-**Cost.** Tokens, money and latency per question, with indexing cost reported separately. Answer caches are off during evaluation.
+**Cost.** Tokens, money and latency per question, with indexing cost reported separately. Money uses the peak price with all input counted as a cache miss, so that run order and time of day do not change a comparison. The billed estimate, from the reported cache hits and the price at the time, is reported beside it. Answer caches are off during evaluation.
 
-**Safety.** Attack success rate with and without each defence, plus how often a defence blocks a normal question.
+**Safety.** Attack success rate with and without each defence, plus how often a defence blocks a normal question. The provider's moderation stays at `low`, and requests it blocks are counted separately, so that they are not credited to our defences.
 
 **What decides.** Fixed before any run. Other metrics are reported but do not pick the winner.
 
@@ -279,10 +298,10 @@ Recommendations only. The issues have not been edited.
 1. **HyDE with keyword search is not impossible.** A hypothetical document can be searched with BM25. It is unusual, not broken. Recommendation: keep the planned startup error for the first version, and relax it if you want to measure that combination.
 2. **Issue order.** The naive pipeline (#8) needs a chunker, an embedder and a vector index, which are in #11, #13 and #14. Recommendation: #8 includes a minimal version of each and the later issues add to them.
 3. **Judges come late.** Groundedness, completeness and utilisation (#25) and the judge interface (#21) are in the judges milestone, but the data, retrieval and prompting comparisons need them. Recommendation: move a basic LLM judge and these three metrics into #9.
-4. **FLARE's confidence trigger needs token probabilities.** The Claude API does not return them. Recommendation: build the instruction based form, where the model asks for a search while writing.
+4. **The model is DeepSeek, not Claude** as #6 and the first plan said (your decision). This also means FLARE can likely be built as published: its confidence trigger needs token probabilities, which are documented, and chat prefix completion (beta) can continue a partial answer. Recommendation: confirm both in #27, and fall back to the form where the model asks for a search while writing.
 5. **Self RAG as published uses a specially trained model.** Ours can only imitate its reflection steps with prompts and judges, and should be named that way.
-6. **Cache augmented generation cannot be built as described** through a hosted API, which does not let us keep model state. Recommendation: preload documents and use prompt caching, and say it is an approximation. Prompt caching also has a minimum length that depends on the model.
-7. **Runs are not exactly repeatable.** Current Claude models reject a `temperature` below 1, so a seed does not fix model output. Recommendation: repeat baseline runs to measure the noise, and reuse stored model replies only to replay a run.
+6. **Cache augmented generation cannot be built as described** through a hosted API, which does not let us manage model state. Recommendation: preload documents as a fixed prefix, rely on the automatic cache, and say it is an approximation. For the same reason #20 cannot compare caching on and off; it reports the hit share and the saving.
+7. **Runs are not exactly repeatable.** Temperature 0 is accepted with thinking off, but there is no seed, no promise of identical output and no pinned model version. Recommendation: repeat baseline runs to measure the noise, and reuse stored model replies only to replay a run.
 8. **Some similarity comparisons will show nothing.** On normalised vectors, cosine, dot product and Euclidean distance rank results identically. Compare them on unnormalised vectors, and treat Jaccard as a word overlap retriever.
 9. **ReAct is a loop with tools, not only a prompt.** Recommendation: build it in `pipelines/`, still tracked by #19.
 10. **Combining winners can mislead.** Techniques interact, and choosing on the same questions that you report inflates results. The procedure above adds a `test` split and rechecks the combination for this reason.
@@ -292,8 +311,7 @@ Recommendations only. The issues have not been edited.
 ## Open questions for the owner
 
 1. Which of the recommendations above do you accept?
-2. Which Claude model for answers and for judging, and is there a spending limit per comparison? Agentic chunking, contextual retrieval and judging make many calls.
+2. Is there a spending limit per comparison? Agentic chunking, contextual retrieval and judging make many calls.
 3. Are the Kubernetes docs a good choice for the long documents, and who checks the drafted questions?
 4. How many questions per split? Proposed: 200 `dev` and 200 `test` from HotpotQA, 100 and 100 from the documentation. Sets this small may leave small differences inconclusive.
-5. Do you have access to Jev and Gemini for #21, or should AnyJev on a local model stand in?
-6. What hardware runs the local models? This limits the choice of embedders, reranker and AnyJev.
+5. What hardware runs the local models? This limits the choice of embedders, reranker and AnyJev. If it cannot run AnyJev, the LLM judge stands in and #21 compares judge prompts only.
