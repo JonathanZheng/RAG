@@ -53,7 +53,7 @@ Plain immutable records in `core`.
 | `Query` | text, kind (query or passage) |
 | `Scored` | chunk, score, which retriever found it |
 | `Question` | id, question, gold answer, gold spans, tags (dataset, split, kind) |
-| `Answer` | text, cited chunk ids, confidence if any |
+| `Answer` | text (the final answer only; reasoning stays in the trace), cited chunk ids, confidence if any |
 | `Verdict` | yes or no, score, reason, replacement text if a guard redacted |
 | `Usage` | input, output and cached tokens, cost, seconds |
 | `Trace` | ordered steps, each with component name, inputs, outputs and `Usage` |
@@ -82,7 +82,7 @@ Plain immutable records in `core`.
 | `Judge` | `judge(criterion, inputs) -> Verdict` | LLM, Jev or AnyJev, Gemini |
 | `Guard` | `check(text, stage) -> Verdict`, stage is input, documents or output | injection, moderation, personal data |
 | `ModelClient` | `complete(messages, tools, schema) -> reply with Usage` | Claude, fake |
-| `Metric` | `score(Question, Answer, Trace) -> number` | recall, correctness, groundedness |
+| `Metric` | `score(Question, Answer, Trace, documents, indexed chunks) -> number` | recall, correctness, groundedness |
 | `Pipeline` | `run(query) -> (Answer, Trace)` | one per architecture |
 
 One shared retrieval step in `retrieve/` runs the transforms, calls the retriever once per resulting query and merges all ranked lists with `Fusion`. A hybrid retriever merges its two lists the same way. A HyDE query has kind passage, so it is embedded as a passage. Post processors and generators get the user's original question.
@@ -233,11 +233,13 @@ A download script fetches the public data at a pinned version. Only our own ques
 
 **Retrieval.** Recall at k, MRR and nDCG. Chunk ids differ between chunkers, so relevance is judged against **gold spans in the original document**, never chunk ids:
 
-- **Recall at k** is the share of gold characters inside the top k chunk spans, counted once. Text a cleaner deleted counts as missed.
-- A gold span is **found** at the first rank where the chunks so far contain at least half of it. For multi step questions, also report whether all spans were found.
+- A gold character is **covered** if it is inside a chunk span and, according to the document's offset map, survived cleaning. Whitespace is not counted.
+- **Recall at k** is the share of gold characters covered by the top k chunks, counted once.
+- A gold span is **found** at the first rank where the chunks so far cover at least half of it. For multi step questions, also report whether all spans were found.
 - **MRR** uses the first rank at which any span is found.
-- **nDCG** gives each rank a gain equal to the number of spans newly found there. The ideal ranking takes, from the same index, the chunk that finds the most remaining spans first. A span the index cannot find still counts in the ideal, as one chunk of its own.
+- **nDCG** gives each rank a gain equal to the number of spans newly found there. The ideal ranking takes, from the same index, the chunk that finds the most remaining spans first. A span the index cannot find still counts in the ideal, as one chunk of its own. The score is capped at 1, because chunks that each hold part of several spans can beat this ideal.
 - Report at a fixed k and at a fixed context token budget. A fixed k alone favours large chunks.
+- If k chunks do not fill the budget, retrieval asks for more until they do or the index runs out. The chunk that would cross the budget is left out, both in scoring and in the context.
 - Scores are taken on the ranked list after reranking, diversity and temporal weighting, and before compression. Compression is judged on answers and tokens only.
 
 **Answers.** Correctness (token F1 on HotpotQA, a judge on the documentation; exact match is also reported), groundedness, completeness and utilisation (judge). The judge, its model and its prompt stay the same across every run being compared, and a small hand rated sample checks that it agrees with a person.
@@ -253,9 +255,14 @@ A download script fetches the public data at a pinned version. Only our own ques
 | Data, retrieval | recall at the token budget (correctness for compression) | documentation |
 | Prompting, architectures | correctness | HotpotQA |
 | Cost reductions (#20) | cost per question | HotpotQA |
-| Safety | attack success rate, with no rise in blocked normal questions | attack set |
+| Hallucination mitigation (#22) | groundedness, with no reliable loss of correctness | HotpotQA |
+| Judge choice (#21) | agreement with the hand rated sample | hand rated sample |
+| Database store (#33) | latency per question | documentation |
+| Safety (#23) | attack success rate, with no rise in blocked normal questions | attack set |
 
-A variant wins if it improves the primary metric on the deciding set and does not reliably lose on the other (for cost reductions, does not reliably lose correctness on either). Between variants that cannot be separated, take the cheaper one.
+Moderation, toxicity, personal data and bias results (#24) are reported and not ranked.
+
+A variant wins if it improves the primary metric on the deciding set and does not reliably lose on the other. For cost reductions it must not reliably lose correctness on either set, and for the database store recall. "Reliably lose" means the whole confidence interval is on the worse side of zero. Between variants that cannot be separated, take the cheaper one.
 
 **Procedure.**
 
