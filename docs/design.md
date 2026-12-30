@@ -2,7 +2,7 @@
 
 A plug and play playground for learning the concepts in [Awesome-RAG](https://github.com/Danielskry/Awesome-RAG). A config file swaps a technique, and the difference is measured.
 
-Status: proposed. Nothing described here is built yet. The points under [Where the plan needs changing](#where-the-plan-needs-changing) need the owner's decision.
+Status: proposed. Nothing described here is built yet. The owner has accepted the [plan changes](#plan-changes).
 
 ## Approaches
 
@@ -101,8 +101,8 @@ Answers and judging use DeepSeek V4.1 Flash. Taken from the official docs on 30 
 | Price per million tokens, off peak | half of peak. Peak is 01:00 to 04:00 and 06:00 to 10:00 UTC on weekdays, except Chinese public holidays |
 | Thinking | On by default, effort `low`, `high` (default) or `max`; can be disabled. Reasoning is returned apart from the answer |
 | Temperature | 0 to 2 with thinking disabled. No effect with thinking on. No `seed` parameter |
-| Logprobs | `logprobs` and up to 20 `top_logprobs` per token are documented. The docs do not say how they behave with thinking on |
-| Caching | Automatic prefix cache on disk, best effort, cleared after hours to days. No switch and no documented minimum length. Usage reports hit and miss tokens |
+| Logprobs | `logprobs` and up to 20 `top_logprobs` per token are documented. The response schema also includes logprobs for reasoning tokens. Not tried |
+| Caching | Automatic prefix cache on disk, best effort, cleared after hours to days. No switch and no documented minimum length, but a distinct `user_id` [isolates the cache](https://api-docs.deepseek.com/quick_start/rate_limit/). Usage reports hit and miss tokens |
 | Structured output | JSON mode, which can return blank content, and strict tool calls on a beta URL |
 | Moderation | Built in on input and output. `safety_check` sets `low` (default) or `high`; there is no off |
 
@@ -166,7 +166,7 @@ index: null
 retrieve: null
 ```
 
-`index.store` picks the vector store; keyword and hybrid retrievers also build a BM25 index. `generate.separate_content` turns on the separation of documents from instructions (#23). Guards run in the order listed, each at its own stage. Thinking is off in the baseline, so that temperature applies and chain of thought prompting has something to add. A variant may turn it on, and self consistency needs a temperature above 0.
+`index.store` picks the vector store; keyword and hybrid retrievers also build a BM25 index. `generate.separate_content` turns on the separation of documents from instructions (#23). Guards run in the order listed, each at its own stage. Thinking is off in the baseline, so that temperature applies and chain of thought prompting has something to add. A variant may turn it on, and self consistency needs a temperature above 0. A thinking variant sets `thinking: true` and `effort` (`low`, `high` or `max`), sets `temperature: null`, and raises `max_tokens` so that answers are not cut off (the documented default at `high` effort is 64K).
 
 Merge rules:
 
@@ -183,7 +183,7 @@ Each variant declares what it `provides` and `requires`. The loader checks the w
 
 | Rule | Why |
 |---|---|
-| HyDE requires vector search | Planned rule. See point 1 below |
+| HyDE requires vector search | Planned rule. See [plan change](#plan-changes) 1 |
 | Jaccard requires token sets, not dense vectors | It compares sets |
 | Database store supports only its own similarity metrics | Store limitation |
 | Hybrid retrieval and multi query transforms require `fusion` | Several ranked lists must be merged |
@@ -191,6 +191,7 @@ Each variant declares what it `provides` and `requires`. The loader checks the w
 | Hierarchical and tree retrieval require document structure | Needs headings or sections |
 | Source citations require a generator that returns chunk ids | Otherwise there is nothing to check |
 | No retrieval requires `ingest`, `index` and `retrieve` to be null; cache augmented requires `index`, `retrieve` and `ingest.chunker` to be null | Settings would be silently ignored |
+| `effort` requires thinking on; `temperature` requires thinking off | The other setting would be silently ignored |
 | Looping recipes require `max_steps` | A loop must end |
 | A recipe that needs tools requires a model client with tools | ReAct, Agentic RAG, A-RAG |
 
@@ -209,8 +210,8 @@ Every run writes `runs/<id>/` with the resolved config, code commit, trace, per 
 | Harness | types, registry, config | #5 |
 | Harness | DeepSeek and fake model clients | #6 |
 | Harness | datasets | #7 |
-| Harness | naive recipe, no retrieval baseline | #8 |
-| Harness | recall at k, MRR, nDCG, correctness, run comparison | #9 |
+| Harness | naive recipe, no retrieval baseline, minimal chunker, embedder and vector index | #8 |
+| Harness | recall at k, MRR, nDCG, correctness, groundedness, completeness, utilisation, basic LLM judge, run comparison | #9 |
 | Data | cleaning, tagging and labelling | #10 |
 | Data | fixed, recursive, document structure chunkers | #11 |
 | Data | semantic, agentic, adaptive chunkers | #12 |
@@ -221,20 +222,20 @@ Every run writes `runs/<id>/` with the resolved config, code commit, trace, per 
 | Retrieval | reranking, diversity, compression, temporal weighting | #17 |
 | Prompting | zero shot, few shot, chain of thought, prompt files | #18 |
 | Prompting | chain of verification, self consistency, ReAct | #19 |
-| Prompting | prompt caching, Token Oriented Object Notation | #20 |
+| Prompting | Token Oriented Object Notation, cache hit share and saving | #20 |
 | Judges | LLM, AnyJev on a local model. Jev and Gemini are out: no free access | #21 |
 | Safety | citations, grounding check, confidence | #22 |
 | Safety | attack set, input validation, content separation, output monitoring | #23 |
 | Safety | moderation, toxicity, personal data, bias | #24 |
-| Evaluation | groundedness, completeness, utilisation, BLEU, ROUGE, METEOR, human rating, Ragas | #25 |
+| Evaluation | BLEU, ROUGE, METEOR, human rating, Ragas | #25 |
 | Architectures | Advanced, Corrective | #26 |
-| Architectures | Self RAG, FLARE, adaptive retrieval | #27 |
+| Architectures | Self RAG, FLARE, adaptive retrieval, query routing and intent detection | #27 |
 | Architectures | Plan then RAG, Agentic RAG, A-RAG | #28 |
 | Architectures | Graph RAG, PageIndex style tree, cache augmented | #29 |
 | Production | caching, incremental indexing, versioning, data quality | #30 |
 | Production | retries, fallbacks, health checks, rate limits | #31 |
 | Production | logs, traces, cost report, A/B comparison | #32 |
-| Production | Chroma or pgvector, access control and privacy notes | #33 |
+| Production | Chroma or pgvector, HNSW and IVF, access control and privacy notes | #33 |
 | Results | best combination and findings | #34 |
 | Deferred | multimodal and training based variants | #35 |
 
@@ -263,7 +264,7 @@ A download script fetches the public data at a pinned version. Only our own ques
 
 **Answers.** Correctness (token F1 on HotpotQA, a judge on the documentation; exact match is also reported), groundedness, completeness and utilisation (judge). The judge, its model and its prompt stay the same across every run being compared, and a small hand rated sample checks that it agrees with a person. That check matters more here because the same model answers and judges, and may favour its own style.
 
-**Cost.** Tokens, money and latency per question, with indexing cost reported separately. Money uses the peak price with all input counted as a cache miss, so that run order and time of day do not change a comparison. The billed estimate, from the reported cache hits and the price at the time, is reported beside it. Answer caches are off during evaluation.
+**Cost.** Tokens, money and latency per question, with indexing cost reported separately. Money uses the peak price, with the reported cache hit tokens at the cached price and miss tokens at the input price, so that caching can show a benefit and time of day does not change a comparison. Each run sends its own `user_id`, so that it does not benefit from another run's cache (untried; #6 confirms). The billed estimate at the price of the time is reported beside it. Answer caches are off during evaluation.
 
 **Safety.** Attack success rate with and without each defence, plus how often a defence blocks a normal question. The provider's moderation stays at `low`, and requests it blocks are counted separately, so that they are not credited to our defences.
 
@@ -291,27 +292,26 @@ A variant wins if it improves the primary metric on the deciding set and does no
 4. Combine the winners, adding one at a time to check each still helps.
 5. Run the final combination and the baseline on `test`.
 
-## Where the plan needs changing
+## Plan changes
 
-Recommendations only. The issues have not been edited.
+The owner accepted all 12, and the issues are edited to match.
 
-1. **HyDE with keyword search is not impossible.** A hypothetical document can be searched with BM25. It is unusual, not broken. Recommendation: keep the planned startup error for the first version, and relax it if you want to measure that combination.
-2. **Issue order.** The naive pipeline (#8) needs a chunker, an embedder and a vector index, which are in #11, #13 and #14. Recommendation: #8 includes a minimal version of each and the later issues add to them.
-3. **Judges come late.** Groundedness, completeness and utilisation (#25) and the judge interface (#21) are in the judges milestone, but the data, retrieval and prompting comparisons need them. Recommendation: move a basic LLM judge and these three metrics into #9.
-4. **The model is DeepSeek, not Claude** as #6 and the first plan said (your decision). This also means FLARE can likely be built as published: its confidence trigger needs token probabilities, which are documented, and chat prefix completion (beta) can continue a partial answer. Recommendation: confirm both in #27, and fall back to the form where the model asks for a search while writing.
-5. **Self RAG as published uses a specially trained model.** Ours can only imitate its reflection steps with prompts and judges, and should be named that way.
-6. **Cache augmented generation cannot be built as described** through a hosted API, which does not let us manage model state. Recommendation: preload documents as a fixed prefix, rely on the automatic cache, and say it is an approximation. For the same reason #20 cannot compare caching on and off; it reports the hit share and the saving.
-7. **Runs are not exactly repeatable.** Temperature 0 is accepted with thinking off, but there is no seed, no promise of identical output and no pinned model version. Recommendation: repeat baseline runs to measure the noise, and reuse stored model replies only to replay a run.
-8. **Some similarity comparisons will show nothing.** On normalised vectors, cosine, dot product and Euclidean distance rank results identically. Compare them on unnormalised vectors, and treat Jaccard as a word overlap retriever.
-9. **ReAct is a loop with tools, not only a prompt.** Recommendation: build it in `pipelines/`, still tracked by #19.
-10. **Combining winners can mislead.** Techniques interact, and choosing on the same questions that you report inflates results. The procedure above adds a `test` split and rechecks the combination for this reason.
-11. **HotpotQA comes from Wikipedia**, so the model may answer without retrieval. The same is true of popular documentation. The no retrieval baseline shows how much. Prefer questions about specific, versioned details.
-12. **Some Awesome-RAG items have no issue:** query routing and intent detection, backup and recovery, encryption, sandboxing, and approximate indexes (HNSW and IVF). Recommendation: add query routing to #27; have #33 compare HNSW and IVF with the flat index; and record backup, encryption and sandboxing as out of scope in #33.
+1. **HyDE with keyword search stays a startup error** in the first version. It is unusual rather than impossible, so the rule can be relaxed to measure it.
+2. **The naive pipeline (#8) includes a minimal chunker, embedder and vector index.** #11, #13 and #14 add to them.
+3. **A basic LLM judge, groundedness, completeness and utilisation are in #9**, because the data, retrieval and prompting comparisons need them. #21 extends the judge.
+4. **The model is DeepSeek, not Claude** (#6). FLARE can likely be built as published: its confidence trigger needs token probabilities, which are documented, and chat prefix completion (beta) can continue a partial answer. #27 confirms both, and otherwise the model asks for a search while writing.
+5. **Self RAG here imitates the reflection steps** with prompts and judges, and is named that way. The published method uses a specially trained model.
+6. **Cache augmented generation is an approximation:** documents are preloaded as a fixed prefix and the automatic cache is used, because a hosted API does not let us manage model state. #20 reports the cache hit share and saving. A distinct `user_id` per request would likely force misses, which would allow comparing with caching off; this is untried.
+7. **Runs are not exactly repeatable.** There is no seed, no promise of identical output and no pinned model version, so baseline runs are repeated to measure the noise, and stored model replies are reused only to replay a run.
+8. **Similarity metrics are compared on unnormalised vectors**, since cosine, dot product and Euclidean distance rank normalised ones identically. Jaccard is a word overlap retriever.
+9. **ReAct is a loop with tools**, so it is built in `pipelines/` (#19).
+10. **Combined winners are rechecked and confirmed on a `test` split**, because techniques interact and choosing on the reported questions inflates results.
+11. **HotpotQA comes from Wikipedia**, and popular documentation is also likely known to the model. The no retrieval baseline shows how much. Prefer questions about specific, versioned details.
+12. **Gaps against Awesome-RAG:** query routing and intent detection are in #27, HNSW and IVF are compared in #33, and backup, encryption and sandboxing are recorded as out of scope there.
 
 ## Open questions for the owner
 
-1. Which of the recommendations above do you accept?
-2. Is there a spending limit per comparison? Agentic chunking, contextual retrieval and judging make many calls.
-3. Are the Kubernetes docs a good choice for the long documents, and who checks the drafted questions?
-4. How many questions per split? Proposed: 200 `dev` and 200 `test` from HotpotQA, 100 and 100 from the documentation. Sets this small may leave small differences inconclusive.
-5. What hardware runs the local models? This limits the choice of embedders, reranker and AnyJev. If it cannot run AnyJev, the LLM judge stands in and #21 compares judge prompts only.
+1. Is there a spending limit per comparison? Agentic chunking, contextual retrieval and judging make many calls.
+2. Are the Kubernetes docs a good choice for the long documents, and who checks the drafted questions?
+3. How many questions per split? Proposed: 200 `dev` and 200 `test` from HotpotQA, 100 and 100 from the documentation. Sets this small may leave small differences inconclusive.
+4. What hardware runs the local models? This limits the choice of embedders, reranker and AnyJev. If it cannot run AnyJev, the LLM judge stands in and #21 compares judge prompts only.
