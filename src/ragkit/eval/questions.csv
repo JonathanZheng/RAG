@@ -125,18 +125,18 @@ ingress,dev,115,121,Is a host required in every HTTP Ingress rule?,No
 ingress,test,135,139,Where does a ruleless Ingress send traffic?,The default backend
 ingress,dev,149,153,Can one Ingress backend specify both a Resource and a Service?,No
 ingress,test,179,182,What happens if an Ingress path lacks pathType?,Validation fails.
-ingress,dev,183,189,Who decides ImplementationSpecific path behavior?,The IngressClass implementation
-ingress,test,186,193,Is Exact Ingress matching case sensitive?,Yes
+ingress,dev,183,185,Who decides ImplementationSpecific path behavior?,The IngressClass implementation
+ingress,test,187,187,Is Exact Ingress matching case sensitive?,Yes
 ingress,dev,226,227,Which of two matching Ingress paths of different lengths wins?,The longer path
-ingress,test,227,229,Which Ingress path type wins a tie between Exact and Prefix?,Exact
-ingress,dev,233,242,How many DNS labels can an Ingress wildcard cover?,One
+ingress,dev,227,229,Which Ingress path type wins a tie between Exact and Prefix?,Exact
+ingress,test,233,242,How many DNS labels can an Ingress wildcard cover?,One
 ingress,test,353,357,Which legacy annotation selected an Ingress class?,kubernetes.io/ingress.class
 ingress,dev,366,369,Which annotation sets the default IngressClass?,ingressclass.kubernetes.io/is-default-class
 ingress,test,372,376,What if multiple default IngressClasses exist and a new Ingress omits its class?,Admission rejects it.
-ingress,dev,418,421,How does simple Ingress fanout choose a Service?,By request path
+ingress,test,418,421,How does simple Ingress fanout choose a Service?,By request path
 ingress,test,464,464,How does name-based Ingress virtual hosting distinguish backends?,By hostname
 ingress,dev,486,487,What credentials belong in the Ingress TLS Secret?,A private key and certificate
-ingress,test,487,489,Which TLS port does Ingress support?,443
+ingress,dev,487,489,Which TLS port does Ingress support?,443
 ingress,dev,490,492,Which TLS extension multiplexes Ingress hosts?,SNI
 ingress,test,574,574,Which kubectl command edits an existing Ingress in place?,kubectl edit
 service,dev,135,138,Can a Service targetPort refer to a named Pod port?,Yes
@@ -182,13 +182,13 @@ persistent-volumes,test,777,780,Which PV status field records the last phase cha
 volumes,dev,167,170,What identifies a ConfigMap in a volume specification?,The ConfigMap name
 volumes,test,216,220,What does a downwardAPI volume expose?,Pod data to containers
 volumes,dev,230,231,When is emptyDir created?,When the Pod is assigned to a node
-volumes,test,231,233,Must containers mount the same emptyDir at identical paths?,No
+volumes,dev,231,233,Must containers mount the same emptyDir at identical paths?,No
 volumes,dev,233,234,What happens to emptyDir when a Pod leaves the node?,Data is permanently deleted.
 volumes,test,237,238,Does an emptyDir survive a container crash?,Yes
 volumes,dev,241,246,Which temporary volume can checkpoint a computation?,emptyDir
 volumes,test,248,251,What determines default emptyDir storage media?,The node's backing medium
-volumes,dev,251,253,What emptyDir setting requests tmpfs?,medium set to Memory
-volumes,test,252,253,Whose memory limit pays for tmpfs emptyDir files?,The writing container's
+volumes,test,251,253,What emptyDir setting requests tmpfs?,medium set to Memory
+volumes,test,250,254,Whose memory limit pays for tmpfs emptyDir files?,The writing container's
 volumes,dev,310,314,Which volume connects existing Fibre Channel storage?,fc
 volumes,test,338,344,What alternative is suggested for a deprecated gitRepo volume?,Clone into emptyDir with an init container.
 volumes,dev,395,397,How can a Pod mount a file from the host node?,Use hostPath.

@@ -42,6 +42,12 @@ def test_pages(tmp_path, monkeypatch):
     assert small.load() == dev.load() == test.load()
     assert len(dev.load_questions()) == len(test.load_questions()) == 100
     assert small.load_questions() == dev.load_questions()[:50]
+    for left in dev.load_questions():
+        for right in test.load_questions():
+            a, b = left.gold_spans[0], right.gold_spans[0]
+            if a.document_id == b.document_id:
+                assert a.end <= b.start or b.end <= a.start, (left.id, right.id)
+
     questions = dev.load_questions() + test.load_questions()
     assert len({q.id for q in questions}) == len({q.question for q in questions}) == 200
     docs = {d.id: d.text for d in dev.load()}
@@ -53,6 +59,13 @@ def test_pages(tmp_path, monkeypatch):
         assert docs[span.document_id][span.start : span.end].startswith(
             "é" + q.id.split("-")[-1] + "\n"
         )
+    memory = next(q for q in test.load_questions() if q.id == "volumes-250")
+    (span,) = memory.gold_spans
+    assert (
+        docs[span.document_id][span.start : span.end]
+        == "é250\né251\né252\né253\né254\n"
+    )
+
     (tmp_path / "cron-jobs.md").write_bytes(b"changed")
     with pytest.raises(ValueError, match="Checksum"):
         ds.Kubernetes("dev", root=tmp_path)
