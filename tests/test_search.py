@@ -173,3 +173,28 @@ def test_conflicts(tmp_path, override):
     path.write_text(f"extends: {CONFIGS / 'base.yaml'}\n{override}")
     with pytest.raises(ConfigError):
         load_config(path, registry())
+
+
+@pytest.mark.parametrize("dense", [True, False])
+@pytest.mark.parametrize("name", ["contextual", "hypothetical_questions"])
+def test_enrichment_cache(tmp_path, monkeypatch, dense, name):
+    from ragkit.index.rows import PROMPT_VERSIONS
+
+    monkeypatch.chdir(tmp_path)
+    config = load_config(CONFIGS / "base.yaml", registry())
+    index = VectorIndex(Embeddings()) if dense else KeywordIndex()
+
+    def build():
+        cached_build(index, [A], [], config, dense=dense)
+        return len(list(Path(".cache/index").iterdir()))
+
+    assert build() == 1
+    config["model"]["id"] = "other"
+    assert build() == 1
+    config["ingest"]["enrichers"] = [{"name": name}]
+    assert build() == 2
+    config["model"]["id"] = "new"
+    assert build() == 3
+    monkeypatch.setitem(PROMPT_VERSIONS, name, PROMPT_VERSIONS[name] + 1)
+    assert build() == 4
+    assert build() == 4

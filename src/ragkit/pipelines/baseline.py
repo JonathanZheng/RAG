@@ -46,11 +46,11 @@ class Baseline:
         compression=None,
         generator=ZeroShot,
     ):
-        self.recorder = RecordingClient(client, "generate", steps)
+        self.steps = [] if steps is None else steps
+        self.recorder = RecordingClient(client, "generate", self.steps)
         self.generator = generator(self.recorder)
         self.retriever = retriever
         self.k = k
-        self.steps = self.recorder.steps
         self.processors = processors
         self.compression = compression
 

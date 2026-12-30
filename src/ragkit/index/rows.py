@@ -6,6 +6,9 @@ from tempfile import TemporaryDirectory
 
 from ragkit.core.types import Chunk, Scored, Span
 
+# Bump on changes to the corresponding enrichment prompt or reply schema.
+PROMPT_VERSIONS = {"contextual": 1, "hypothetical_questions": 1}
+
 
 def cached_build(index, chunks, documents, config, *, dense):
     settings = config["index"]
@@ -17,6 +20,9 @@ def cached_build(index, chunks, documents, config, *, dense):
         (settings["embedder"], index.embedder.passage_revision) if dense else None,
     ]:
         key.update(json.dumps(item, sort_keys=True).encode())
+    if enrichers := config["ingest"].get("enrichers"):
+        versions = [PROMPT_VERSIONS[b["name"]] for b in enrichers]
+        key.update(json.dumps([config["model"], versions], sort_keys=True).encode())
     for record in (*documents, *chunks):
         key.update(json.dumps(asdict(record), sort_keys=True).encode())
     path = Path(".cache/index") / key.hexdigest()

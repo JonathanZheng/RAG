@@ -90,6 +90,11 @@ retrieve:
     assert client.calls[3][0][-1]["content"] == "rewrite"
     assert run["totals"]["input_tokens"] == 4
     steps = run["traces"]["q"]["steps"]
+    assert [s["component"] for s in run["indexing_trace"]["steps"]] == [
+        "contextual",
+        "hypothetical_questions",
+    ]
+    assert steps[0]["component"] == "rewrite"
     assert steps[-3]["outputs"]["ranked"][0]["chunk"]["text"] == text
     assert steps[-1]["inputs"]["passages"] == ["Sun shines."]
 
@@ -118,3 +123,31 @@ def test_processors(monkeypatch):
         run=lambda _, inputs: [np.array(inputs["input_ids"])],
     )
     assert encoder.process(query, hits)[0].chunk == chunks[2]
+
+
+@pytest.mark.parametrize("count,rewrite", [(2, False), (1, False), (1, True)])
+def test_partial_run(tmp_path, monkeypatch, count, rewrite):
+    monkeypatch.chdir(tmp_path)
+    settings = "ingest: {enrichers: [{name: contextual}]}"
+    replies = [Reply('{"text":"context"}', Usage(input_tokens=42))]
+    if rewrite:
+        settings += "\nretrieve: {transforms: [{name: rewrite}]}"
+        replies.append(Reply('{"text":"query"}', Usage(input_tokens=7)))
+    config = recipe(tmp_path, settings)
+    data = SimpleNamespace(
+        load=lambda: [Document(str(i), "rain", "") for i in range(count)],
+        load_questions=lambda: [Question("q", "sun", "", (), {})],
+    )
+    with pytest.raises(RuntimeError, match="exhausted"):
+        execute(config, data, FakeClient(replies), Embedder())
+    (path,) = Path("runs").glob("*/run.json")
+    run = json.loads(path.read_text())
+    assert not run["complete"]
+    assert run["totals"]["input_tokens"] == (49 if rewrite else 42)
+    assert [s["component"] for s in run["indexing_trace"]["steps"]] == ["contextual"]
+    if count == 2:
+        assert run["traces"] == {}
+    else:
+        assert [s["component"] for s in run["traces"]["q"]["steps"]] == (
+            ["rewrite", "retrieve"] if rewrite else ["retrieve"]
+        )

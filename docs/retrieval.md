@@ -21,7 +21,7 @@ Optional lists, in execution order:
 - `ingest.enrichers`: `{name: contextual}` prefixes search texts using the
   full document and excerpt. `{name: hypothetical_questions}` adds one
   searchable question per chunk. Each makes one model call per chunk on
-  every build. Indexing calls appear once in the first question trace.
+  every build. Indexing calls appear once in the separate `indexing_trace`, including on failure.
 - `retrieve.transforms`: `{name: rewrite}` replaces the query.
   `{name: multi_query, n: 3}` adds alternatives and needs
   `fusion: {name: rrf}`. Put `{name: hyde}` last to embed a hypothetical
@@ -37,3 +37,20 @@ Optional lists, in execution order:
 - Put `{name: compression, n: 2}` last to retain up to two sentences per
   result by distinct question word overlap, in source order. Retrieval
   metrics use the uncompressed ranking.
+
+## Local reranker
+
+Tested with [cross-encoder/ms-marco-MiniLM-L-6-v2](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2/tree/233902d25c440f23af6f7d6e94d2946bac0bee0a)
+at revision `233902d25c440f23af6f7d6e94d2946bac0bee0a`. Copy
+`onnx/model.onnx` and `tokenizer.json` from that revision into
+`downloads/reranker/` using their basenames. A local smoke test ranked
+the passage naming Paris above an unrelated weather passage for a question
+about the capital of France.
+
+```yaml
+retrieve:
+  postprocessors:
+    - name: cross_encoder
+      model_hash: 5d3e70fd0c9ff14b9b5169a51e957b7a9c74897afd0a35ce4bd318150c1d4d4a
+      tokenizer_hash: d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66
+```
