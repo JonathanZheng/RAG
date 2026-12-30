@@ -162,3 +162,207 @@ answers, with no human calibration. The repeat covers the retrieved baseline
 only. Variant answers and query rewrites have one pass each. Before choosing
 a configuration, check judge agreement against human ratings and repeat
 the full comparison, including the no-retrieval control.
+
+## 2026-12-30 UTC | Retrieval stages and prompting
+
+At `41e3e24`, replaying the [baseline](results/baseline.md) reproduced
+the retrieval and answer means for the same 50 docs and 50 HotpotQA dev
+questions. Each row changes one method from that baseline. The structural
+retrievers require their own chunkers. Use [these settings](retrieval.md)
+with the naive recipe and the [prompt configs](../configs/experiments).
+All comparisons below are exploratory. No winner was selected.
+
+Intervals show paired changes from baseline, resampling 50 questions with
+replacement 10,000 times (seed 0, percentile limits). They measure question
+sampling uncertainty only. Compare with the earlier independent repeat
+(0.9760 to 0.9760 docs correctness, 0.3981 to 0.4099 HotpotQA F1).
+One repeat poorly estimates noise. These single passes share exact stored
+replies and lack the three independent builds and runs needed for selection.
+There is no correction for testing many variants.
+
+### Retrieval at five hits
+
+Hierarchical search routes to three documents by section openings.
+Small to big ranks sections by their best 400-character window (60 overlap).
+Rewrite substitutes one generated query. Expansion reuses the three
+stored RAG Fusion alternatives and the original query, with reciprocal
+rank fusion. HyDE embeds a generated passage. The pinned MS MARCO MiniLM
+cross encoder reorders the first five candidates, so recall at five cannot
+change. Diversity keeps one hit per document without refilling the five.
+Temporal weighting uses 2025-01-01 and a 30-day half life. All 5,266
+baseline chunks lack dates, so this checks only the undated fallback.
+
+| Dataset | Variant | Recall | MRR | nDCG | All found | Recall change, 95% CI |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Docs | BGE cosine | 0.8450 | 0.6700 | 0.7233 | 0.8800 | ref |
+| Docs | Hierarchical | 0.9000 | 0.7617 | 0.7969 | 0.9000 | [-0.035, +0.147] |
+| Docs | Small to big | 1.0000 | 0.8633 | 0.8975 | 1.0000 | [+0.070, +0.253] |
+| Docs | Rewrite | 0.8167 | 0.6583 | 0.7046 | 0.8400 | [-0.065, +0.000] |
+| Docs | Expansion with RRF | 0.8028 | 0.6450 | 0.6934 | 0.8400 | [-0.108, +0.016] |
+| Docs | Cross encoder | 0.8450 | 0.7390 | 0.7741 | 0.8800 | [+0.000, +0.000] |
+| Docs | Diversity | 0.5185 | 0.5200 | 0.5200 | 0.5200 | [-0.443, -0.212] |
+| Docs | Temporal | 0.8450 | 0.6700 | 0.7233 | 0.8800 | [+0.000, +0.000] |
+| HotpotQA | BGE cosine | 0.8437 | 0.9517 | 0.8233 | 0.7400 | ref |
+| HotpotQA | Hierarchical | 0.7559 | 0.9600 | 0.7887 | 0.6000 | [-0.162, -0.018] |
+| HotpotQA | Small to big | 0.8728 | 0.9600 | 0.8424 | 0.8000 | [-0.012, +0.076] |
+| HotpotQA | Rewrite | 0.8119 | 0.9600 | 0.8122 | 0.6800 | [-0.093, +0.030] |
+| HotpotQA | Expansion with RRF | 0.8805 | 0.9567 | 0.8405 | 0.7800 | [-0.015, +0.097] |
+| HotpotQA | Cross encoder | 0.8437 | 0.9567 | 0.8264 | 0.7400 | [+0.000, +0.000] |
+| HotpotQA | Diversity | 0.8437 | 0.9517 | 0.8233 | 0.7400 | [+0.000, +0.000] |
+| HotpotQA | Temporal | 0.8437 | 0.9517 | 0.8233 | 0.7400 | [+0.000, +0.000] |
+
+### Retrieval at 1,000 passage tokens
+
+Take the longest prefix that fits the untruncated BGE tokenizer,
+excluding special tokens, stopping before the first overflow. This is a
+proxy for generator tokens. Search the whole available ranking, including
+all ranks for each expansion before fusion. For the cross encoder, rerank
+20 candidates per query. Every list overflowed before 20, so the candidate
+limit never cut a fitting prefix short. Changing candidate depth can
+itself change the order. Hierarchical search can exhaust its three routes.
+
+| Dataset | Variant | Recall | MRR | nDCG | All found | Recall change, 95% CI | Mean hits |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Docs | BGE cosine | 0.8351 | 0.6700 | 0.7233 | 0.8800 | ref | 4.28 |
+| Docs | Hierarchical | 0.8200 | 0.7333 | 0.7557 | 0.8200 | [-0.121, +0.087] | 3.10 |
+| Docs | Small to big | 0.8600 | 0.8150 | 0.8265 | 0.8600 | [-0.086, +0.137] | 2.22 |
+| Docs | Rewrite | 0.8068 | 0.6583 | 0.7046 | 0.8400 | [-0.065, +0.000] | 4.30 |
+| Docs | Expansion with RRF | 0.8107 | 0.6640 | 0.7079 | 0.8400 | [-0.091, +0.036] | 4.28 |
+| Docs | Cross encoder | 0.8241 | 0.7523 | 0.7742 | 0.8400 | [-0.092, +0.071] | 4.36 |
+| Docs | Diversity | 0.5185 | 0.5200 | 0.5200 | 0.5200 | [-0.432, -0.205] | 4.16 |
+| Docs | Temporal | 0.8351 | 0.6700 | 0.7233 | 0.8800 | [+0.000, +0.000] | 4.28 |
+| HotpotQA | BGE cosine | 0.9341 | 0.9517 | 0.8578 | 0.9000 | ref | 9.54 |
+| HotpotQA | Hierarchical | 0.7559 | 0.9600 | 0.7887 | 0.6000 | [-0.260, -0.101] | 3.00 |
+| HotpotQA | Small to big | 0.9031 | 0.9600 | 0.8526 | 0.8400 | [-0.071, +0.001] | 8.56 |
+| HotpotQA | Rewrite | 0.8853 | 0.9600 | 0.8374 | 0.8000 | [-0.096, -0.009] | 9.30 |
+| HotpotQA | Expansion with RRF | 0.9300 | 0.9123 | 0.8115 | 0.8800 | [-0.044, +0.038] | 9.24 |
+| HotpotQA | Cross encoder | 0.9375 | 0.9567 | 0.8579 | 0.8800 | [-0.046, +0.059] | 9.28 |
+| HotpotQA | Diversity | 0.9341 | 0.9517 | 0.8578 | 0.9000 | [+0.000, +0.000] | 9.54 |
+| HotpotQA | Temporal | 0.9341 | 0.9517 | 0.8578 | 0.9000 | [+0.000, +0.000] | 9.54 |
+
+Small to big reached 1.0000 docs recall at five hits. At equal passage
+tokens only 2.22 sections fit on average and the change from baseline
+shrank to +0.0249, with an interval spanning zero. Hierarchical routing
+left just three hits per HotpotQA question on average, cutting recall by
+0.1782 at equal tokens. Diversity discarded useful passages from the same
+docs page. Rewrite lost HotpotQA recall at equal tokens despite little
+change in first relevant rank.
+
+### Index enrichment pilot
+
+Full enrichment would require 5,266 generation calls per method, with
+contextual retrieval resending the whole document for each chunk. Instead,
+pool the baseline top five hits of the first five questions in each dev
+subset (25 unique chunks each). Rebuild this pool unchanged, with contextual
+prefixes or with an extra hypothetical question per chunk, and search it
+for the same five questions. This favours the baseline and cannot recover
+missing evidence outside the pool. It tests ordering within a tiny candidate
+set. No inference about full index recall follows.
+
+Recall was identical at both cutoffs within each pilot row. On docs,
+unchanged, contextual and hypothetical indexes scored 0.8000, 0.6000
+and 0.8000 respectively. MRR was 0.5167, 0.5000 and 0.6500. All three
+HotpotQA indexes scored 0.6197 recall and 1.0000 MRR.
+
+### Retrieval model usage
+
+Each row counts generation for the index or query only. Expansion replays
+the earlier calls. Local embedding and ranking are excluded.
+
+| Dataset | Variant | Calls | Input | Output | Cached | Peak USD | Estimated billed USD | Call seconds |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Docs | Contextual pilot | 25 | 228606 | 1681 | 180608 | 0.0175 | 0.00875 | 18.76 |
+| Docs | HyDE | 23 | 2368 | 4274 | 0 | 0.005839 | 0.00292 | 29.19 |
+| Docs | Hypothetical pilot | 25 | 6780 | 535 | 0 | 0.002676 | 0.001338 | 10.64 |
+| Docs | Expansion | 50 | 6090 | 2098 | 0 | 0.004345 | 0.002172 | 27.12 |
+| Docs | Rewrite | 50 | 4940 | 760 | 0 | 0.002394 | 0.001197 | 20.85 |
+| HotpotQA | Contextual pilot | 25 | 7318 | 989 | 0 | 0.003382 | 0.001691 | 14.58 |
+| HotpotQA | Hypothetical pilot | 25 | 4538 | 468 | 0 | 0.001923 | 0.000962 | 10.53 |
+| HotpotQA | Expansion | 50 | 6686 | 2182 | 0 | 0.004624 | 0.002312 | 27.02 |
+| HotpotQA | Rewrite | 50 | 5409 | 1003 | 0 | 0.002826 | 0.001413 | 21.7 |
+
+HyDE is incomplete. The first pass hit a JSON validation failure after
+two attempts. A retry raised the generation ceiling from 256 to 768 tokens
+for missing passages, then stopped at a concurrent call reservation check.
+The table counts 23 successful docs replies (21 original and two retries),
+excluding the failed pair whose usage was unavailable. On those same
+23 questions, recall changed from 0.8780 to 0.9008 at five and from
+0.8780 to 0.8573 at 1,000 tokens. This convenience sample excludes failed
+or unattempted questions. No HotpotQA HyDE result is available.
+
+For retrieval variants, the earlier screening rule triggered five-hit
+answer checks only for docs diversity, docs small to big and HotpotQA
+hierarchical search. Their five-hit recall intervals excluded zero.
+Prompting and compression were evaluated on all 100 questions.
+
+### Answer checks
+
+| Dataset | Variant | Correctness | Change, 95% CI | Exact match | Completeness | Groundedness | Utilisation |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Docs | Zero shot | 0.9760 | ref | 0.0800 | 0.9640 | 0.9640 | 0.9520 |
+| Docs | Few shot | 0.9800 | [+0.000, +0.012] | 0.4200 | 0.9620 | 0.9660 | 0.9640 |
+| Docs | Chain of thought | 0.9620 | [-0.038, +0.000] | 0.2400 | 0.9520 | 0.9640 | 0.9590 |
+| Docs | Verification | 0.9540 | [-0.064, +0.000] | 0.0400 | 0.9460 | 0.9780 | 0.9410 |
+| Docs | Self consistency | 0.9760 | [+0.000, +0.000] | 0.2200 | 0.9640 | 0.9650 | 0.9600 |
+| Docs | ReAct | 0.9760 | [+0.000, +0.000] | 0.0800 | 0.9640 | 0.9640 | 0.9550 |
+| Docs | Compression | 0.9060 | [-0.140, -0.020] | 0.1000 | 0.8880 | 0.7780 | 0.7530 |
+| Docs | Diversity | 0.9340 | [-0.102, +0.000] | 0.1200 | 0.9320 | 0.8360 | 0.8210 |
+| Docs | Small to big | 1.0000 | [+0.000, +0.062] | 0.0600 | 1.0000 | 1.0000 | 1.0000 |
+| HotpotQA | Zero shot | 0.3981 | ref | 0.2400 | 0.9040 | 0.8640 | 0.8500 |
+| HotpotQA | Few shot | 0.6969 | [+0.185, +0.414] | 0.5600 | 0.8600 | 0.8460 | 0.8200 |
+| HotpotQA | Chain of thought | 0.5056 | [+0.043, +0.183] | 0.3400 | 0.8840 | 0.8360 | 0.8360 |
+| HotpotQA | Verification | 0.3227 | [-0.137, -0.027] | 0.1800 | 0.7800 | 0.9600 | 0.8760 |
+| HotpotQA | Self consistency | 0.4836 | [+0.004, +0.171] | 0.3000 | 0.8840 | 0.8420 | 0.8420 |
+| HotpotQA | ReAct | 0.4341 | [+0.002, +0.079] | 0.2800 | 0.9300 | 0.9240 | 0.9220 |
+| HotpotQA | Compression | 0.3909 | [-0.060, +0.050] | 0.2400 | 0.8540 | 0.8280 | 0.8000 |
+| HotpotQA | Hierarchical | 0.3090 | [-0.172, -0.014] | 0.1600 | 0.8140 | 0.8160 | 0.8050 |
+
+The direct generator and zero shot use the same prompt. Few shot adds two
+short examples. Chain of thought asks for a brief final answer. Verification
+drafts, proposes checks, verifies and revises. Self consistency takes three
+independent samples at temperature 0.7 and votes on case-folded answers,
+breaking ties by first occurrence. ReAct starts with five hits and can add
+up to three more searches of five, deduplicating by chunk. Its evidence
+can grow beyond the baseline. Compression retains up to two sentences per
+hit by question word overlap and is scored only on answers and usage.
+
+Flash used the baseline fingerprint, thinking off and 256 output tokens
+for answers and judging. The same uncalibrated model graded docs
+correctness and both sets' supporting metrics. HotpotQA uses token F1.
+Few shot raised HotpotQA F1 by 0.2988 and exact match by 0.32, while
+completeness fell by 0.044. Short answers like the examples can score
+better against short references even if they contain less information.
+On docs the same prompt moved exact match by 0.34 but judged correctness
+by only 0.004. Compression reduced docs groundedness from 0.964 to 0.778.
+
+### Model usage including replay and judging
+
+| Dataset | Variant | Calls | Input | Output | Cached | Peak USD | Estimated billed USD | Call seconds |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Docs | Zero shot | 150 | 131135 | 2718 | 512 | 0.042452 | 0.021226 | 58.45 |
+| Docs | Few shot | 150 | 132795 | 2093 | 0 | 0.04235 | 0.021175 | 56.46 |
+| Docs | Chain of thought | 150 | 131049 | 2407 | 384 | 0.04209 | 0.021045 | 56.86 |
+| Docs | Verification | 300 | 256738 | 12757 | 768 | 0.092104 | 0.046052 | 139.99 |
+| Docs | Self consistency | 250 | 242015 | 4406 | 138493 | 0.037175 | 0.018587 | 109.88 |
+| Docs | ReAct | 201 | 204162 | 2943 | 6912 | 0.062748 | 0.031374 | 79.07 |
+| Docs | Compression | 150 | 42135 | 2612 | 0 | 0.015775 | 0.007887 | 57.67 |
+| Docs | Diversity | 150 | 54737 | 2606 | 256 | 0.019473 | 0.009737 | 67.53 |
+| Docs | Small to big | 150 | 246759 | 2869 | 768 | 0.077245 | 0.038622 | 65.03 |
+| HotpotQA | Zero shot | 150 | 74805 | 2187 | 0 | 0.025066 | 0.012533 | 58.52 |
+| HotpotQA | Few shot | 150 | 76589 | 1590 | 0 | 0.024885 | 0.012442 | 54.52 |
+| HotpotQA | Chain of thought | 150 | 74853 | 1896 | 0 | 0.024731 | 0.012366 | 57.41 |
+| HotpotQA | Verification | 300 | 146193 | 11938 | 0 | 0.058183 | 0.029092 | 136.69 |
+| HotpotQA | Self consistency | 250 | 131635 | 3257 | 55641 | 0.02704 | 0.01352 | 105.43 |
+| HotpotQA | ReAct | 206 | 131672 | 2540 | 8448 | 0.040066 | 0.020033 | 83.89 |
+| HotpotQA | Compression | 150 | 56259 | 2229 | 768 | 0.019327 | 0.009663 | 58.47 |
+| HotpotQA | Hierarchical | 150 | 55291 | 2298 | 0 | 0.019345 | 0.009672 | 63.64 |
+
+Totals count each logical model call at its recorded usage even if
+replayed. Divide by 50 for per-question figures. Call seconds sum provider
+durations and exclude local processing. Provider cache hits are included
+in input. Methods within each batch shared a cache namespace, so cost differences also reflect
+call order. Self consistency in particular reused many prompt tokens.
+Eight verification calls reached the output limit, four per dataset.
+Verification increased HotpotQA groundedness by 0.096 but reduced F1 by
+0.0754 and more than doubled peak cost. ReAct made only seven additional
+searches across 100 questions, limiting what this says about longer loops.
