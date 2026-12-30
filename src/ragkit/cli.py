@@ -13,7 +13,8 @@ from ragkit.core.registry import Registry, Variant
 from ragkit.core.types import Query, Run, Usage
 from ragkit.eval.datasets import register_datasets
 from ragkit.index.local import BGE, VectorIndex, cosine
-from ragkit.ingest.fixed import Fixed, validate_window
+from ragkit.ingest.chunkers import register_chunkers
+from ragkit.ingest.cleaners import register_cleaners
 from ragkit.pipelines.baseline import Baseline, Direct
 from ragkit.retrieve.vector import VectorRetriever
 
@@ -22,16 +23,8 @@ def registry():
     r = Registry()
     register_models(r)
     register_datasets(r)
-    r.register(
-        "ingest.chunker",
-        "fixed",
-        Variant(
-            Fixed,
-            {"size": int, "overlap": int},
-            frozenset({"size", "overlap"}),
-            validate=validate_window,
-        ),
-    )
+    register_cleaners(r)
+    register_chunkers(r)
     r.register("index.embedder", "bge_small_en_v1_5", Variant(BGE))
     r.register(
         "index.store",
@@ -82,10 +75,24 @@ def execute(config, dataset, client, embedder=None):
     indexing = 0
     if config["pipeline"]["name"] == "naive":
         start = perf_counter()
-        window = config["ingest"]["chunker"]
-        chunker = Fixed(window["size"], window["overlap"])
+        r = registry()
+
+        def component(slot, block):
+            params = block.copy()
+            return r.lookup(slot, params.pop("name")).implementation(**params)
+
+        ingest = config["ingest"]
+        cleaners = [
+            component("ingest.cleaners", block) for block in ingest.get("cleaners", [])
+        ]
+        chunker = component("ingest.chunker", ingest["chunker"])
+        chunks = []
+        for doc in dataset.load():
+            for cleaner in cleaners:
+                doc = cleaner.clean(doc)
+            chunks.extend(chunker.chunk(doc))
         index = VectorIndex(embedder if embedder is not None else BGE())
-        index.build([chunk for doc in dataset.load() for chunk in chunker.chunk(doc)])
+        index.build(chunks)
         retriever = VectorRetriever(index)
         indexing = perf_counter() - start
         k = config["retrieve"]["retriever"]["k"]

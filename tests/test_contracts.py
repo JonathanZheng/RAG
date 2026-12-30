@@ -23,6 +23,9 @@ from ragkit.core.types import (
     Usage,
     Verdict,
 )
+from ragkit.ingest.chunkers import DocumentStructure, Recursive
+from ragkit.ingest.cleaners import Boilerplate, Tagging, Whitespace
+from ragkit.ingest.fixed import Fixed
 
 DOC = Document("d", "Blue sky.", "sample")
 CHUNK = Chunk("c", Span("d", 0, 9), DOC.text, ("Blue sky.", "Sky color"))
@@ -144,7 +147,15 @@ def test_loader(factory):
         assert doc.offsets == tuple(range(len(doc.text)))
 
 
-@pytest.mark.parametrize("factory", [FakeCleaner])
+@pytest.mark.parametrize(
+    "factory",
+    [
+        FakeCleaner,
+        Whitespace,
+        lambda: Boilerplate(["footer"]),
+        lambda: Tagging(["sample"], {"kind": "doc"}),
+    ],
+)
 def test_cleaner(factory):
     cleaner: api.Cleaner = factory()
     doc = cleaner.clean(DOC)
@@ -158,7 +169,7 @@ def test_cleaner(factory):
             previous = offset
 
 
-@pytest.mark.parametrize("factory", [FakeChunker])
+@pytest.mark.parametrize("factory", [FakeChunker, Fixed, Recursive, DocumentStructure])
 def test_chunker(factory):
     chunker: api.Chunker = factory()
     original = "Removed: " + DOC.text
