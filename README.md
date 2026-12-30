@@ -2,7 +2,7 @@
 
 A plug and play RAG playground for learning the concepts in [Awesome-RAG](https://github.com/Danielskry/Awesome-RAG).
 
-Read the [design document](docs/design.md).
+Read the [design document](docs/design.md) and [experiment findings](docs/findings.md).
 
 ### Model clients
 
@@ -94,8 +94,9 @@ both indexes. Changing the embedding model invalidates only the vector index.
 
 ### Score and compare
 
-Scoring makes one additional model call per question, subject to the same
-retry policy and spending limit. Use the paths printed by the two commands
+Scoring makes one reference-only judge call per question in both pipelines.
+When passages are available, a separate call grades groundedness and
+utilisation without the reference. Both share the run limit and retry policy. Use the paths printed by the two commands
 in the report command. For documentation, substitute `configs/docs.yaml`
 and `configs/docs_no_retrieval.yaml`.
 
