@@ -55,7 +55,7 @@ Plain immutable records in `core`.
 | `Question` | id, question, gold answer, gold spans, tags (dataset, split, kind) |
 | `Answer` | text (the final answer only; reasoning stays in the trace), cited chunk ids, confidence if any |
 | `Verdict` | yes or no, score, reason, replacement text if a guard redacted |
-| `Usage` | input, output and cached tokens, cost, seconds |
+| `Usage` | input, output and cached tokens, peak cost, billed_cost (time-dependent estimate), seconds |
 | `Trace` | ordered steps, each with component name, inputs, outputs and `Usage` |
 | `Run` | resolved config, versions, seed, per question trace and scores, totals |
 
@@ -106,7 +106,7 @@ Answers and judging use DeepSeek V4.1 Flash. Taken from the official docs on 30 
 | Structured output | JSON mode, which can return blank content, and strict tool calls on a beta URL |
 | Moderation | Built in on input and output. `safety_check` sets `low` (default) or `high`; there is no off |
 
-The model can change under the same id, so each run records the date and the returned `system_fingerprint`, and the baseline is rerun when the model version changes. The client validates JSON output and retries. The key is read from `DEEPSEEK_API_KEY`; [`.env.example`](../.env.example) names it.
+The model can change under the same id, so each run records the date and the returned `system_fingerprint`, and the baseline is rerun when the model version changes. The client validates JSON output and retries invalid output once. The key is read from `DEEPSEEK_API_KEY`; [`.env.example`](../.env.example) names it.
 
 ## Config
 

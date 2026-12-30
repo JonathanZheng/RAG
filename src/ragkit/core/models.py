@@ -2,14 +2,17 @@
 
 import json
 import os
+from dataclasses import fields, replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from http.client import HTTPSConnection
+from itertools import repeat
 from threading import Lock
 from time import monotonic
 from uuid import uuid4
 
 import holidays
+from jsonschema import Draft202012Validator
 
 from .registry import Registry, Variant
 from .types import Data, Reply, Usage
@@ -51,9 +54,8 @@ class SpendingLimit:
             self._remaining += reserved - charge
 
 
-def _post(path: str, payload: dict) -> dict:
-    if not os.getenv("DEEPSEEK_API_KEY"):
-        raise RuntimeError("Set DEEPSEEK_API_KEY")
+def _post(path: str, body: str) -> dict:
+    status = None
     try:
         key = os.environ["DEEPSEEK_API_KEY"]
         connection = HTTPSConnection("api.deepseek.com", timeout=60)
@@ -62,13 +64,14 @@ def _post(path: str, payload: dict) -> dict:
             connection.request(
                 "POST",
                 path,
-                json.dumps(payload),
+                body,
                 {"Authorization": "Bearer " + key, "Content-Type": "application/json"},
             )
             response = connection.getresponse()
-            if response.status == 200:
+            status = response.status
+            if status == 200:
                 result = json.load(response)
-                if key not in json.dumps(result, ensure_ascii=False):
+                if key not in str(result):
                     return result
         finally:
             connection.close()
@@ -76,18 +79,18 @@ def _post(path: str, payload: dict) -> dict:
         # Discard transport exceptions and provider bodies, including their chains.
         pass
     key = connection = result = response = None
-    raise RuntimeError("DeepSeek request failed")
+    detail = f" (HTTP {status})" if type(status) is int else ""
+    raise RuntimeError("DeepSeek request failed" + detail)
 
 
-def _reply(result: dict, seconds: float, maximum: int) -> tuple[Reply, int]:
+def _reply(result: dict, seconds: float) -> tuple[Reply, int]:
     counts = result["usage"]
     prompt = counts["prompt_tokens"]
     cached = counts["prompt_cache_hit_tokens"]
     output = counts["completion_tokens"]
     if (
         any(type(n) is not int or n < 0 for n in (prompt, cached, output))
-        or not 0 < prompt <= _CONTEXT
-        or output > maximum
+        or prompt == 0
         or cached > prompt
         or counts["prompt_cache_miss_tokens"] != prompt - cached
     ):
@@ -117,7 +120,7 @@ class DeepSeekClient:
         temperature=None,
         effort=None,
         max_tokens=2000,
-        limit: SpendingLimit | None = None,
+        limit: SpendingLimit,
     ):
         if (
             id != "deepseek-flash"
@@ -125,7 +128,7 @@ class DeepSeekClient:
             or not 0 < max_tokens <= 384 * 1024
         ):
             raise ValueError("Invalid Flash model or output limit")
-        self._limit = limit or SpendingLimit()
+        self._limit = limit
         self._options = {
             "model": id,
             "max_tokens": max_tokens,
@@ -154,7 +157,10 @@ class DeepSeekClient:
     ) -> Reply:
         payload = dict(self._options, messages=list(messages), logprobs=logprobs)
         if tools:
-            payload["tools"] = tools
+            functions = [dict(tool) for tool in tools]
+            if any(tool.get("type") != "function" for tool in functions):
+                raise ValueError("Only function tools are supported")
+            payload["tools"] = functions
         if schema is not None:
             payload["response_format"] = {"type": "json_object"}
             payload["messages"].insert(
@@ -171,13 +177,38 @@ class DeepSeekClient:
             payload["messages"].append(
                 {"role": "assistant", "content": prefix, "prefix": True}
             )
-        maximum = payload["max_tokens"]
+        body = json.dumps(payload, allow_nan=False)
+        if not os.getenv("DEEPSEEK_API_KEY"):
+            raise RuntimeError("Set DEEPSEEK_API_KEY")
+        if schema is None:
+            return self._request(path, body)
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema)
+        total = Usage()
+        for _ in range(2):
+            reply = self._request(path, body)
+            total = Usage(
+                **{
+                    f.name: getattr(total, f.name) + getattr(reply.usage, f.name)
+                    for f in fields(Usage)
+                }
+            )
+            try:
+                value = json.loads(reply.text)
+            except json.JSONDecodeError:
+                continue
+            if validator.is_valid(value):
+                return replace(reply, usage=total)
+        raise RuntimeError("Invalid JSON output after two attempts")
+
+    def _request(self, path: str, body: str) -> Reply:
+        maximum = self._options["max_tokens"]
         reserved = _CONTEXT * _MISS + maximum * _OUTPUT
         self._limit.reserve(reserved)
         start = monotonic()
-        result = _post(path, payload)
+        result = _post(path, body)
         try:
-            reply, cost = _reply(result, monotonic() - start, maximum)
+            reply, cost = _reply(result, monotonic() - start)
         except (
             LookupError,
             ValueError,
@@ -193,8 +224,10 @@ class DeepSeekClient:
 
 
 class FakeClient:
-    def __init__(self, replies=()):
-        self._replies = iter(replies)
+    def __init__(self, replies=None):
+        self._replies = (
+            repeat(Reply("OK", Usage())) if replies is None else iter(replies)
+        )
         self.calls = []
 
     def complete(
@@ -207,7 +240,10 @@ class FakeClient:
         prefix: str | None = None,
     ) -> Reply:
         self.calls.append((messages, tools, schema, logprobs, prefix))
-        return next(self._replies)
+        try:
+            return next(self._replies)
+        except StopIteration:
+            raise RuntimeError("FakeClient script exhausted") from None
 
 
 def register_models(registry: Registry):
