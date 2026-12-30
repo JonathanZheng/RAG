@@ -61,7 +61,9 @@ class SelfConsistency(ChainOfThought):
     def generate(self, query, results):
         samples = []
         for _ in range(self.n):
-            reply = self.client.complete(messages(self.prompt, query, results), [], None)
+            reply = self.client.complete(
+                messages(self.prompt, query, results), [], None
+            )
             if reply.finish_reason in (None, "stop") and reply.text.strip():
                 samples.append(reply.text.strip())
         if not samples:
