@@ -79,4 +79,7 @@ class Transformed:
                     q for original in queries for q in transform.transform(original)
                 )
             )
+        if self.fusion is None:
+            (single,) = queries
+            return self.retriever.retrieve(single, k)
         return self.fusion.fuse([self.retriever.retrieve(q, k) for q in queries])[:k]
