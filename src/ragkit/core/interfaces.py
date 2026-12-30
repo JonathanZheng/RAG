@@ -77,7 +77,13 @@ class Guard(Protocol):
 
 class ModelClient(Protocol):
     def complete(
-        self, messages: list[Data], tools: list[Data], schema: Data | None
+        self,
+        messages: list[Data],
+        tools: list[Data],
+        schema: Data | None,
+        *,
+        logprobs: bool = False,
+        prefix: str | None = None,
     ) -> Reply: ...
 
 

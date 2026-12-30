@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
-from types import MappingProxyType
 from typing import Literal
 
 type Kind = Literal["query", "passage"]
@@ -10,9 +9,23 @@ type Stage = Literal["input", "documents", "output"]
 type Data = Mapping[str, object]
 
 
+class _FrozenDict(dict):
+    """Keep JSON and dataclass serializers compatible with read-only mappings."""
+
+    def _readonly(self, *args, **kwargs):
+        raise TypeError("Record mappings are immutable")
+
+    __setitem__ = __delitem__ = clear = pop = popitem = setdefault = update = (
+        __ior__
+    ) = _readonly
+
+    def __reduce__(self):
+        return type(self), (dict(self),)
+
+
 def _freeze(value):
     if isinstance(value, Mapping):
-        return MappingProxyType({k: _freeze(v) for k, v in value.items()})
+        return _FrozenDict({k: _freeze(v) for k, v in value.items()})
     if isinstance(value, (tuple, list)):
         return tuple(map(_freeze, value))
     if isinstance(value, set):
@@ -90,6 +103,8 @@ class Answer(_Record):
 
 @dataclass(frozen=True)
 class Verdict:
+    """For a guard, yes means the check passed."""
+
     yes: bool
     score: float
     reason: str
@@ -111,6 +126,9 @@ class Reply(_Record):
     usage: Usage
     reasoning: str = ""
     tool_calls: tuple[Data, ...] = ()
+    logprobs: tuple[Data, ...] = ()
+    finish_reason: str | None = None
+    system_fingerprint: str | None = None
 
 
 @dataclass(frozen=True)

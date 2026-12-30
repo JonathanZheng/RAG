@@ -3,6 +3,7 @@ Retriever factories should search the sample chunks below. Supply offline depend
 """
 
 from dataclasses import replace
+from itertools import pairwise
 from math import isfinite
 
 import pytest
@@ -25,6 +26,8 @@ from ragkit.core.types import (
 DOC = Document("d", "Blue sky.", "sample")
 CHUNK = Chunk("c", Span("d", 0, 9), DOC.text, ("Blue sky.", "Sky color"))
 QUERY = Query("Sky color")
+OTHER = Chunk("other", Span("other", 0, 8), "Sky blue", ("Sky blue",))
+SECOND = Scored(OTHER, 0.5, "sample")
 HIT = Scored(CHUNK, 1.0, "sample")
 ANSWER = Answer("Blue", ("c",))
 QUESTION = Question("q", QUERY.text, "Blue", (CHUNK.span,), {})
@@ -42,7 +45,12 @@ class FakeCleaner:
 
 class FakeChunker:
     def chunk(self, document):
-        return [CHUNK]
+        return [
+            replace(
+                CHUNK,
+                span=Span(document.id, document.offsets[0], document.offsets[-1] + 1),
+            )
+        ]
 
 
 class FakeEnricher:
@@ -66,7 +74,11 @@ class FakeIndex:
         self.chunks = [c for c in self.chunks if c.span.document_id not in document_ids]
 
     def search(self, query, k):
-        return [Scored(c, 1.0, "sample") for c in self.chunks[:k]]
+        hits = [
+            Scored(c, 1.0 if query.text in c.search_texts else 0.5, "sample")
+            for c in self.chunks
+        ]
+        return sorted(hits, key=lambda hit: hit.score, reverse=True)[:k]
 
 
 class FakeTransform:
@@ -76,12 +88,14 @@ class FakeTransform:
 
 class FakeRetriever:
     def retrieve(self, query, k):
-        return [HIT][:k]
+        return [HIT, SECOND][:k]
 
 
 class FakeFusion:
     def fuse(self, rankings):
-        return rankings[0]
+        return list(
+            {hit.chunk.id: hit for ranking in rankings for hit in ranking}.values()
+        )
 
 
 class FakeProcessor:
@@ -110,7 +124,7 @@ class FakeGuard:
 
 
 class FakeClient:
-    def complete(self, messages, tools, schema):
+    def complete(self, messages, tools, schema, *, logprobs=False, prefix=None):
         return Reply("Blue", Usage())
 
 
@@ -140,18 +154,27 @@ def test_cleaner(factory):
     doc = cleaner.clean(DOC)
     assert isinstance(doc, Document) and doc.id == DOC.id
     assert len(doc.offsets) == len(doc.text)
-    assert all(i is None or 0 <= i < len(DOC.text) for i in doc.offsets)
+    previous = -1
+    for char, offset in zip(doc.text, doc.offsets, strict=True):
+        if offset is not None:
+            assert previous < offset < len(DOC.text)
+            assert char == DOC.text[offset]
+            previous = offset
 
 
 @pytest.mark.parametrize("factory", [FakeChunker])
 def test_chunker(factory):
     chunker: api.Chunker = factory()
-    chunks = chunker.chunk(DOC)
+    original = "Removed: " + DOC.text
+    shift = len(original) - len(DOC.text)
+    cleaned = replace(DOC, offsets=tuple(range(shift, len(original))))
+    chunks = chunker.chunk(cleaned)
     assert chunks and len({c.id for c in chunks}) == len(chunks)
     for c in chunks:
         assert isinstance(c, Chunk) and c.span.document_id == DOC.id
-        assert 0 <= c.span.start < c.span.end <= len(DOC.text)
-        assert c.search_texts
+        assert shift <= c.span.start < c.span.end <= len(original)
+        assert c.text == original[c.span.start : c.span.end]
+        assert c.search_texts and all(text.strip() for text in c.search_texts)
 
 
 @pytest.mark.parametrize("factory", [FakeEnricher])
@@ -177,16 +200,17 @@ def ranked(results):
         isinstance(r, Scored) and isfinite(r.score) and r.retriever for r in results
     )
     assert len({r.chunk.id for r in results}) == len(results)
+    assert all(a.score >= b.score for a, b in pairwise(results))
     return {r.chunk.id for r in results}
 
 
 @pytest.mark.parametrize("factory", [FakeIndex])
 def test_index(factory):
     index: api.Index = factory()
-    index.build([CHUNK])
-    assert ranked(index.search(QUERY, 2)) == {"c"}
-    index.add([replace(CHUNK, id="other", span=Span("other", 0, 9))])
-    assert len(ranked(index.search(QUERY, 1))) == 1
+    index.build([OTHER])
+    assert ranked(index.search(QUERY, 2)) == {"other"}
+    index.add([CHUNK])
+    assert ranked(index.search(QUERY, 1)) == {"c"}
     assert ranked(index.search(QUERY, 2)) == {"c", "other"}
     index.remove(["d"])
     assert ranked(index.search(QUERY, 2)) == {"other"}
@@ -205,13 +229,14 @@ def test_transform(factory):
 @pytest.mark.parametrize("factory", [FakeRetriever])
 def test_retriever(factory):
     retriever: api.Retriever = factory()
+    assert ranked(retriever.retrieve(QUERY, 2)) == {"c", "other"}
     assert ranked(retriever.retrieve(QUERY, 1)) == {"c"}
 
 
 @pytest.mark.parametrize("factory", [FakeFusion])
 def test_fusion(factory):
     fusion: api.Fusion = factory()
-    assert ranked(fusion.fuse([[HIT], [HIT]])) == {"c"}
+    assert ranked(fusion.fuse([[HIT], [SECOND], [HIT]])) == {"c", "other"}
 
 
 @pytest.mark.parametrize("factory", [FakeProcessor])

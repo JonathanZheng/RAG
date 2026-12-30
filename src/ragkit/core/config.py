@@ -37,6 +37,20 @@ _VALUES = {
 _GROUPS = {"ingest", "index", "retrieve", "eval"}
 
 
+class ConfigError(ValueError):
+    """A run configuration could not be read or validated."""
+
+
+class _Loader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        result = super().construct_mapping(node, deep)
+        if len(result) != len(node.value):
+            raise ConfigError(
+                f"Duplicate YAML key in mapping at line {node.start_mark.line + 1}"
+            )
+        return result
+
+
 def _merge(base, changes, prefix=""):
     result = base.copy() if isinstance(base, dict) else {}
     if "name" in changes and changes["name"] != result.get("name"):
@@ -44,16 +58,9 @@ def _merge(base, changes, prefix=""):
     for key, value in changes.items():
         if not isinstance(key, str) or "." in key:
             raise ValueError(f"Unknown key {key}")
-        if value is None:
+        if value is None and (not prefix or prefix[:-1] in _GROUPS):
             slot = prefix + key
-            if (
-                key not in result
-                and slot not in _GROUPS | _SINGLE | _MANY | _VALUES.keys()
-            ):
-                if not (prefix == "" or prefix[:-1] in _GROUPS):
-                    # Validate an explicit null against the selected parameter schema.
-                    result[key] = None
-                    continue
+            if slot not in _GROUPS | _SINGLE | _MANY | _VALUES.keys():
                 raise ValueError(f"Unknown {slot}")
             result.pop(key, None)
         elif isinstance(value, dict):
@@ -68,7 +75,7 @@ def _read(path, seen):
     if path in seen:
         raise ValueError(f"Circular extends: {path.name}")
     with path.open(encoding="utf8") as stream:
-        changes = yaml.safe_load(stream)
+        changes = yaml.load(stream, Loader=_Loader)
     if not isinstance(changes, dict):
         raise TypeError(f"Expected a map in {path.name}")
     base = {}
@@ -91,19 +98,29 @@ def _check_type(path, value, expected):
 
 def _settings(path, block):
     if path in {"model", "eval.judge"}:
-        thinking = block.get("thinking", False)
+        thinking = block.get("thinking", True)
         if thinking and "temperature" in block:
             raise ValueError(f"{path}.temperature conflicts with thinking")
+        if not 0 <= block.get("temperature", 0) <= 2:
+            raise ValueError(f"{path}.temperature must be between 0 and 2")
         if "effort" in block and (
             not thinking or block["effort"] not in ("low", "high", "max")
         ):
             raise ValueError(f"{path}.effort needs thinking and low, high or max")
-    if path == "pipeline" and "max_steps" in block and block["max_steps"] <= 0:
-        raise ValueError("pipeline.max_steps must be positive")
+    for key in ("max_steps", "max_tokens", "k"):
+        if key in block and block[key] <= 0:
+            raise ValueError(f"{path}.{key} must be positive")
 
 
 def load_config(path: Path, registry: Registry) -> dict:
-    config = _read(Path(path), set())
+    """Recipes declare mandatory settings (including seed) through requires."""
+    try:
+        return _validate(_read(Path(path), set()), registry)
+    except (OSError, yaml.YAMLError, ValueError, TypeError) as exc:
+        raise ConfigError(str(exc)) from exc
+
+
+def _validate(config, registry):
     selected = {}
     capabilities = set()
     present = set()
@@ -113,15 +130,20 @@ def load_config(path: Path, registry: Registry) -> dict:
         name = block.get("name")
         variant = registry.lookup(slot, name)
         selected[f"{label}={name}"] = variant
-        capabilities.update(variant.provides)
-        for key in variant.required_params - block.keys():
-            raise ValueError(f"{label}={name} requires {label}.{key}")
-        for key, value in list(block.items()):
-            if value is None and key in variant.parameters:
+        present.add(slot)
+        capabilities.update(f"{slot}:{cap}" for cap in variant.provides)
+        if not slot.startswith("eval."):
+            capabilities.update(variant.provides)
+        # Resolve parameter nulls only after checking the selected schema.
+        for key in variant.parameters.keys() & block.keys():
+            if block[key] is None:
                 del block[key]
-                if key in variant.required_params:
-                    raise ValueError(f"{label}={name} requires {label}.{key}")
-                continue
+        if slot == "generate" and block.get("context_format") is None:
+            block.pop("context_format", None)
+        for key in variant.required_params:
+            if block.get(key) is None:
+                raise ValueError(f"{label}={name} requires {label}.{key}")
+        for key, value in block.items():
             if key == "name":
                 continue
             child = f"{slot}.{key}"
@@ -132,6 +154,8 @@ def load_config(path: Path, registry: Registry) -> dict:
             else:
                 raise ValueError(f"Unknown {label}.{key} for {name}")
         _settings(slot, block)
+        if variant.validate:
+            variant.validate(block)
 
     def visit(group, prefix=""):
         _check_type(prefix or "config", group, dict)
@@ -142,6 +166,8 @@ def load_config(path: Path, registry: Registry) -> dict:
                 visit(value, slot + ".")
             elif slot in _VALUES:
                 _check_type(slot, value, _VALUES[slot])
+                if slot in {"eval.repeats", "retrieve.context_tokens"} and value <= 0:
+                    raise ValueError(f"{slot} must be positive")
             elif slot in _SINGLE:
                 select(slot, slot, value)
             elif slot in _MANY:
@@ -163,9 +189,12 @@ def load_config(path: Path, registry: Registry) -> dict:
         for conflict in variant.excludes & present:
             raise ValueError(f"{label} conflicts with {conflict}")
         for missing in variant.requires - capabilities - present:
-            raise ValueError(
-                f"{label} requires {missing}, selected {', '.join(selected)}"
+            provider = missing.partition(":")[0]
+            conflict = next(
+                (key for key in selected if key.startswith(provider + "=")), None
             )
+            detail = f", selected {conflict}" if conflict else ""
+            raise ValueError(f"{label} requires {missing}{detail}")
         if variant.similarities and similarity not in variant.similarities:
             raise ValueError(f"{label} conflicts with index.similarity={similarity}")
     return config

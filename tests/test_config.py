@@ -1,8 +1,13 @@
+import json
+import pickle
+from copy import deepcopy
+from dataclasses import asdict
+
 import pytest
 
-from ragkit.core.config import load_config
+from ragkit.core.config import ConfigError, load_config
 from ragkit.core.registry import Registry, Variant
-from ragkit.core.types import Document
+from ragkit.core.types import Document, Reply, Run, Step, Trace, Usage
 
 
 class Fake:
@@ -25,12 +30,17 @@ def registry():
         "agent",
         parameters={"max_steps": int},
         required_params={"max_steps"},
-        requires={"tools"},
+        requires={"model:tools"},
     )
     add(
         "model",
         "chat",
-        parameters={"thinking": bool, "temperature": float, "effort": str},
+        parameters={
+            "thinking": bool,
+            "temperature": float,
+            "effort": str,
+            "max_tokens": int,
+        },
         provides={"tools"},
     )
     add("retrieve.transforms", "hyde", requires={"vector"})
@@ -44,7 +54,25 @@ def registry():
     add("index.similarity", "jaccard", requires={"token_sets"})
     add("index.similarity", "cosine")
     add("index.store", "db", similarities={"cosine"})
-    add("ingest.chunker", "fixed")
+
+    def validate_fixed(block):
+        if not 0 <= block.get("overlap", 0) < block["size"]:
+            raise ValueError("ingest.chunker.overlap must be smaller than size")
+
+    add(
+        "ingest.chunker",
+        "fixed",
+        parameters={"size": int, "overlap": int},
+        required_params={"size"},
+        validate=validate_fixed,
+    )
+    add(
+        "eval.judge",
+        "chat",
+        parameters={"temperature": float, "thinking": bool},
+        provides={"tools"},
+    )
+    add("model", "plain")
     add("guards", "citations", requires={"cited_ids"})
     add("generate", "sample", requires={"positive_temperature"})
     add("generate.context_format", "plain")
@@ -88,7 +116,23 @@ retrieve:
         ("pipeline: {name: bogus}", "bogus"),
         ("model: {name: chat, api_key: invalid}", "model.api_key"),
         ("model: {name: chat, thinking: true, temperature: 0.1}", "temperature"),
-        ("model: {name: chat, effort: high}", "effort"),
+        ("model: {name: chat, thinking: false, effort: high}", "effort"),
+        ("model: {name: chat, temperature: 0.7}", "temperature"),
+        ("eval: {judge: {name: chat, temperature: 0.7}}", "temperature"),
+        ("model: {name: chat, thinking: false, temperature: .nan}", "temperature"),
+        ("model: {name: chat, thinking: false, temperature: 9}", "temperature"),
+        ("model: {name: chat, thinking: false, temperature: -1}", "temperature"),
+        ("model: {name: chat, max_tokens: -5}", "max_tokens"),
+        ("retrieve: {retriever: {name: vector, k: 0}}", "positive"),
+        ("ingest: {chunker: {name: fixed, size: 10, overlap: 50}}", "overlap"),
+        ("eval: {repeats: 0}", "repeats"),
+        ("retrieve: {context_tokens: -1}", "context_tokens"),
+        ("retrieve: {}\nretrieve: {}", "Duplicate"),
+        ("model: {name: chat, name: plain}", "Duplicate"),
+        (
+            "pipeline: {name: agent, max_steps: 2}\nmodel: {name: plain}\neval: {judge: {name: chat}}",
+            "model:tools, selected model=plain",
+        ),
         (
             "retrieve: {transforms: [{name: hyde}], retriever: {name: keyword}}",
             "vector",
@@ -105,7 +149,10 @@ retrieve:
             "positive_temperature",
         ),
         ("pipeline: {name: none}\nindex: {}", "index"),
-        ("pipeline: {name: cache}\ningest: {chunker: {name: fixed}}", "chunker"),
+        (
+            "pipeline: {name: cache}\ningest: {chunker: {name: fixed, size: 10}}",
+            "chunker",
+        ),
         ("pipeline: {name: agent}", "max_steps"),
         ("pipeline: {name: agent, max_steps: 0}", "positive"),
         ("pipeline: {name: agent, max_steps: 2}", "tools"),
@@ -118,7 +165,7 @@ def test_invalid(tmp_path, registry, settings, error):
         ("" if settings.startswith("pipeline") else "pipeline: {name: basic}\n")
         + settings
     )
-    with pytest.raises(ValueError, match=error):
+    with pytest.raises(ConfigError, match=error):
         load_config(path, registry)
 
 
@@ -145,3 +192,36 @@ model: {name: chat, thinking: false, temperature: 0, effort: null}
         "thinking": False,
         "temperature": 0,
     }
+
+
+@pytest.mark.parametrize("unsupported", [list[str], float | None])
+def test_invalid_schema(unsupported):
+    with pytest.raises(TypeError, match="plain class"):
+        Registry().register("model", "chat", Variant(Fake, {"param": unsupported}))
+
+
+def test_run_serialization():
+    reply = Reply(
+        "Blue",
+        Usage(),
+        logprobs=({"token": "Blue", "logprob": -0.1},),
+        finish_reason="stop",
+        system_fingerprint="sample",
+    )
+    trace = Trace((Step("model", {}, {"reply": reply}, reply.usage),))
+    run = Run(
+        {"model": {"name": "chat"}},
+        {},
+        7,
+        {"q": trace},
+        {"q": {"recall": 1.0}},
+        Usage(),
+    )
+    assert deepcopy(run) == run
+    assert pickle.loads(pickle.dumps(run)) == run
+    data = json.loads(json.dumps(asdict(run)))
+    assert (
+        data["traces"]["q"]["steps"][0]["outputs"]["reply"]["logprobs"][0]["token"]
+        == "Blue"
+    )
+    assert json.loads(json.dumps(run.config)) == {"model": {"name": "chat"}}
