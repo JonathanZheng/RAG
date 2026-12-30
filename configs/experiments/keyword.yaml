@@ -1,0 +1,4 @@
+extends: ../base.yaml
+index: {embedder: null, similarity: bm25}
+retrieve:
+  retriever: {name: keyword, k: 5}

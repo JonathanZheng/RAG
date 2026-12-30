@@ -12,10 +12,13 @@ from ragkit.core.models import SpendingLimit, register_models
 from ragkit.core.registry import Registry, Variant
 from ragkit.core.types import Query, Run, Usage
 from ragkit.eval.datasets import register_datasets
-from ragkit.index.local import BGE, VectorIndex, cosine
+from ragkit.index.keyword import KeywordIndex, bm25, jaccard
+from ragkit.index.local import BGE, MiniLM, VectorIndex, cosine, dot, euclidean
+from ragkit.index.rows import cached_build
 from ragkit.ingest.chunkers import register_chunkers
 from ragkit.ingest.cleaners import register_cleaners
-from ragkit.pipelines.baseline import Baseline, Direct
+from ragkit.pipelines.baseline import Baseline, Direct, RecordingClient
+from ragkit.retrieve.fusion import RRF, Hybrid, MultiQuery, Transformed
 from ragkit.retrieve.vector import VectorRetriever
 
 
@@ -26,17 +29,42 @@ def registry():
     register_cleaners(r)
     register_chunkers(r)
     r.register("index.embedder", "bge_small_en_v1_5", Variant(BGE))
+    r.register("index.embedder", "minilm_l6_v2", Variant(MiniLM))
+    r.register("index.store", "memory", Variant(VectorIndex))
+    dense = {"cosine": cosine, "dot": dot, "euclidean": euclidean}
+    for name, metric in {**dense, "bm25": bm25, "jaccard": jaccard}.items():
+        r.register("index.similarity", name, Variant(metric))
+    r.register("retrieve.fusion", "rrf", Variant(RRF))
     r.register(
-        "index.store",
-        "memory",
-        Variant(VectorIndex, similarities=frozenset({"cosine"})),
+        "retrieve.transforms",
+        "multi_query",
+        Variant(
+            MultiQuery,
+            {"n": int},
+            frozenset({"n"}),
+            requires=frozenset({"retrieve.fusion"}),
+        ),
     )
-    r.register("index.similarity", "cosine", Variant(cosine))
-    r.register(
-        "retrieve.retriever",
-        "vector",
-        Variant(VectorRetriever, {"k": int}, frozenset({"k"})),
-    )
+    for name in ("vector", "keyword", "hybrid"):
+        needs = set() if name == "keyword" else {"index.embedder"}
+        if name == "hybrid":
+            needs.add("retrieve.fusion")
+        r.register(
+            "retrieve.retriever",
+            name,
+            Variant(
+                Hybrid if name == "hybrid" else VectorRetriever,
+                {"k": int},
+                frozenset({"k"}),
+                requires=frozenset(needs),
+                excludes=frozenset({"index.embedder"})
+                if name == "keyword"
+                else frozenset(),
+                similarities=frozenset(
+                    {"bm25", "jaccard"} if name == "keyword" else dense
+                ),
+            ),
+        )
     r.register("generate", "direct", Variant(Direct))
     common = {"dataset", "model", "generate", "seed"}
     unsupported = {"eval", "retrieve.context_tokens"}
@@ -49,7 +77,7 @@ def registry():
                 common
                 | {
                     "ingest.chunker",
-                    "index.embedder",
+                    "index.similarity",
                     "index.store",
                     "retrieve.retriever",
                 }
@@ -70,6 +98,7 @@ def registry():
 
 
 def execute(config, dataset, client, embedder=None):
+    transform_client = None
     retriever = None
     k = 0
     indexing = 0
@@ -87,16 +116,49 @@ def execute(config, dataset, client, embedder=None):
         ]
         chunker = component("ingest.chunker", ingest["chunker"])
         chunks = []
-        for doc in dataset.load():
+        documents = list(dataset.load())
+        for doc in documents:
             for cleaner in cleaners:
                 doc = cleaner.clean(doc)
             chunks.extend(chunker.chunk(doc))
-        index = VectorIndex(embedder if embedder is not None else BGE())
-        index.build(chunks)
-        retriever = VectorRetriever(index)
+        settings = config["index"]
+        retrieval = config["retrieve"]
+        mode = retrieval["retriever"]["name"]
+        metric = r.lookup("index.similarity", settings["similarity"]).implementation
+        fusion = (
+            component("retrieve.fusion", retrieval["fusion"])
+            if "fusion" in retrieval
+            else None
+        )
+        if mode != "keyword":
+            injected = embedder is not None
+            if not injected:
+                embedder = component("index.embedder", settings["embedder"])
+            vector = VectorIndex(embedder, metric)
+            if injected:
+                vector.build(chunks)
+            else:
+                cached_build(vector, chunks, documents, config, dense=True)
+        if mode != "vector":
+            keyword = KeywordIndex(metric if mode == "keyword" else bm25)
+            cached_build(keyword, chunks, documents, config, dense=False)
+        factory = r.lookup("retrieve.retriever", mode).implementation
+        if mode == "hybrid":
+            retriever = factory(vector, keyword, fusion)
+        else:
+            retriever = factory(keyword if mode == "keyword" else vector)
+        if retrieval.get("transforms"):
+            transform_client = RecordingClient(client, "multi_query")
+            transforms = [
+                r.lookup("retrieve.transforms", block["name"]).implementation(
+                    transform_client, block["n"]
+                )
+                for block in retrieval["transforms"]
+            ]
+            retriever = Transformed(retriever, transforms, fusion)
         indexing = perf_counter() - start
         k = config["retrieve"]["retriever"]["k"]
-    pipeline = Baseline(client, retriever, k)
+    pipeline = Baseline(client, retriever, k, transform_client)
     traces = {}
     complete = False
     try:
