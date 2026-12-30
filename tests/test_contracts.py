@@ -1,0 +1,271 @@
+"""Add a zero-argument factory to the relevant parametrization for each variant.
+Retriever factories should search the sample chunks below. Supply offline dependencies.
+"""
+
+from dataclasses import replace
+from math import isfinite
+
+import pytest
+
+from ragkit.core import interfaces as api
+from ragkit.core.types import (
+    Answer,
+    Chunk,
+    Document,
+    Query,
+    Question,
+    Reply,
+    Scored,
+    Span,
+    Trace,
+    Usage,
+    Verdict,
+)
+
+DOC = Document("d", "Blue sky.", "sample")
+CHUNK = Chunk("c", Span("d", 0, 9), DOC.text, ("Blue sky.", "Sky color"))
+QUERY = Query("Sky color")
+HIT = Scored(CHUNK, 1.0, "sample")
+ANSWER = Answer("Blue", ("c",))
+QUESTION = Question("q", QUERY.text, "Blue", (CHUNK.span,), {})
+
+
+class FakeLoader:
+    def load(self):
+        return [DOC]
+
+
+class FakeCleaner:
+    def clean(self, document):
+        return document
+
+
+class FakeChunker:
+    def chunk(self, document):
+        return [CHUNK]
+
+
+class FakeEnricher:
+    def enrich(self, document, chunks):
+        return chunks
+
+
+class FakeEmbedder:
+    def embed(self, texts, kind):
+        return [[1.0] for text in texts]
+
+
+class FakeIndex:
+    def build(self, chunks):
+        self.chunks = list(chunks)
+
+    def add(self, chunks):
+        self.chunks.extend(chunks)
+
+    def remove(self, document_ids):
+        self.chunks = [c for c in self.chunks if c.span.document_id not in document_ids]
+
+    def search(self, query, k):
+        return [Scored(c, 1.0, "sample") for c in self.chunks[:k]]
+
+
+class FakeTransform:
+    def transform(self, query):
+        return [query]
+
+
+class FakeRetriever:
+    def retrieve(self, query, k):
+        return [HIT][:k]
+
+
+class FakeFusion:
+    def fuse(self, rankings):
+        return rankings[0]
+
+
+class FakeProcessor:
+    def process(self, query, results):
+        return results
+
+
+class FakeFormat:
+    def format(self, results):
+        return results[0].chunk.text
+
+
+class FakeGenerator:
+    def generate(self, query, results):
+        return ANSWER
+
+
+class FakeJudge:
+    def judge(self, criterion, inputs):
+        return Verdict(True, 1.0, "ok")
+
+
+class FakeGuard:
+    def check(self, text, stage):
+        return Verdict(True, 1.0, "ok")
+
+
+class FakeClient:
+    def complete(self, messages, tools, schema):
+        return Reply("Blue", Usage())
+
+
+class FakeMetric:
+    def score(self, question, answer, trace, documents, indexed_chunks):
+        return 1.0
+
+
+class FakePipeline:
+    def run(self, query):
+        return ANSWER, Trace()
+
+
+@pytest.mark.parametrize("factory", [FakeLoader])
+def test_loader(factory):
+    loader: api.Loader = factory()
+    docs = loader.load()
+    assert docs and len({d.id for d in docs}) == len(docs)
+    for doc in docs:
+        assert isinstance(doc, Document)
+        assert doc.offsets == tuple(range(len(doc.text)))
+
+
+@pytest.mark.parametrize("factory", [FakeCleaner])
+def test_cleaner(factory):
+    cleaner: api.Cleaner = factory()
+    doc = cleaner.clean(DOC)
+    assert isinstance(doc, Document) and doc.id == DOC.id
+    assert len(doc.offsets) == len(doc.text)
+    assert all(i is None or 0 <= i < len(DOC.text) for i in doc.offsets)
+
+
+@pytest.mark.parametrize("factory", [FakeChunker])
+def test_chunker(factory):
+    chunker: api.Chunker = factory()
+    chunks = chunker.chunk(DOC)
+    assert chunks and len({c.id for c in chunks}) == len(chunks)
+    for c in chunks:
+        assert isinstance(c, Chunk) and c.span.document_id == DOC.id
+        assert 0 <= c.span.start < c.span.end <= len(DOC.text)
+        assert c.search_texts
+
+
+@pytest.mark.parametrize("factory", [FakeEnricher])
+def test_enricher(factory):
+    enricher: api.Enricher = factory()
+    (chunk,) = enricher.enrich(DOC, [CHUNK])
+    assert (chunk.id, chunk.span, chunk.text) == (CHUNK.id, CHUNK.span, CHUNK.text)
+    assert chunk.search_texts
+
+
+@pytest.mark.parametrize("factory", [FakeEmbedder])
+def test_embedder(factory):
+    embedder: api.Embedder = factory()
+    (q,) = embedder.embed([QUERY.text], "query")
+    a, b = embedder.embed(list(CHUNK.search_texts), "passage")
+    assert len(q) == len(a) == len(b) > 0
+    assert all(isfinite(x) for row in (a, b, q) for x in row)
+
+
+def ranked(results):
+    assert isinstance(results, list)
+    assert all(
+        isinstance(r, Scored) and isfinite(r.score) and r.retriever for r in results
+    )
+    assert len({r.chunk.id for r in results}) == len(results)
+    return {r.chunk.id for r in results}
+
+
+@pytest.mark.parametrize("factory", [FakeIndex])
+def test_index(factory):
+    index: api.Index = factory()
+    index.build([CHUNK])
+    assert ranked(index.search(QUERY, 2)) == {"c"}
+    index.add([replace(CHUNK, id="other", span=Span("other", 0, 9))])
+    assert len(ranked(index.search(QUERY, 1))) == 1
+    assert ranked(index.search(QUERY, 2)) == {"c", "other"}
+    index.remove(["d"])
+    assert ranked(index.search(QUERY, 2)) == {"other"}
+
+
+@pytest.mark.parametrize("factory", [FakeTransform])
+def test_transform(factory):
+    transform: api.QueryTransform = factory()
+    queries = transform.transform(QUERY)
+    assert queries and all(
+        isinstance(q, Query) and q.text and q.kind in ("query", "passage")
+        for q in queries
+    )
+
+
+@pytest.mark.parametrize("factory", [FakeRetriever])
+def test_retriever(factory):
+    retriever: api.Retriever = factory()
+    assert ranked(retriever.retrieve(QUERY, 1)) == {"c"}
+
+
+@pytest.mark.parametrize("factory", [FakeFusion])
+def test_fusion(factory):
+    fusion: api.Fusion = factory()
+    assert ranked(fusion.fuse([[HIT], [HIT]])) == {"c"}
+
+
+@pytest.mark.parametrize("factory", [FakeProcessor])
+def test_processor(factory):
+    processor: api.PostProcessor = factory()
+    assert ranked(processor.process(QUERY, [HIT])) <= {"c"}
+
+
+@pytest.mark.parametrize("factory", [FakeFormat])
+def test_format(factory):
+    formatter: api.ContextFormat = factory()
+    assert CHUNK.text in formatter.format([HIT])
+
+
+@pytest.mark.parametrize("factory", [FakeGenerator])
+def test_generator(factory):
+    generator: api.Generator = factory()
+    answer = generator.generate(QUERY, [HIT])
+    assert isinstance(answer, Answer) and set(answer.cited_chunk_ids) <= {"c"}
+
+
+def check_verdict(value):
+    assert isinstance(value, Verdict) and isinstance(value.yes, bool)
+    assert isfinite(value.score) and isinstance(value.reason, str)
+
+
+@pytest.mark.parametrize("factory", [FakeJudge])
+def test_judge(factory):
+    judge: api.Judge = factory()
+    check_verdict(judge.judge("correctness", {"question": QUESTION, "answer": ANSWER}))
+
+
+@pytest.mark.parametrize("factory", [FakeGuard])
+def test_guard(factory):
+    guard: api.Guard = factory()
+    for stage in ("input", "documents", "output"):
+        check_verdict(guard.check(DOC.text, stage))
+
+
+@pytest.mark.parametrize("factory", [FakeClient])
+def test_client(factory):
+    client: api.ModelClient = factory()
+    reply = client.complete([{"role": "user", "content": QUERY.text}], [], None)
+    assert isinstance(reply, Reply) and isinstance(reply.usage, Usage)
+
+
+@pytest.mark.parametrize("factory", [FakeMetric])
+def test_metric(factory):
+    metric: api.Metric = factory()
+    assert isfinite(metric.score(QUESTION, ANSWER, Trace(), [DOC], [CHUNK]))
+
+
+@pytest.mark.parametrize("factory", [FakePipeline])
+def test_pipeline(factory):
+    pipeline: api.Pipeline = factory()
+    answer, trace = pipeline.run(QUERY)
+    assert isinstance(answer, Answer) and isinstance(trace, Trace)
