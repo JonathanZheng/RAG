@@ -285,7 +285,7 @@ HyDE is incomplete. The first pass hit a JSON validation failure after
 two attempts. A retry raised the generation ceiling from 256 to 768 tokens
 for missing passages, then stopped at a concurrent call reservation check.
 The table counts 23 successful docs replies (21 original and two retries),
-excluding the failed pair whose usage was unavailable. On those same
+excluding the failed pair. On those same
 23 questions, recall changed from 0.8780 to 0.9008 at five and from
 0.8780 to 0.8573 at 1,000 tokens. This convenience sample excludes failed
 or unattempted questions. No HotpotQA HyDE result is available.
@@ -330,8 +330,15 @@ Flash used the baseline fingerprint, thinking off and 256 output tokens
 for answers and judging. The same uncalibrated model graded docs
 correctness and both sets' supporting metrics. HotpotQA uses token F1.
 Few shot raised HotpotQA F1 by 0.2988 and exact match by 0.32, while
-completeness fell by 0.044. Short answers like the examples can score
-better against short references even if they contain less information.
+completeness fell by 0.044. Of the 25 questions where F1 improved, 20
+already had the entire few-shot answer as consecutive words in the
+zero-shot reply after lowercasing and splitting on punctuation and
+whitespace. These included all 17 improved answers that reached exact
+match. Across all 50 questions, those 20 pairs contributed +0.3002 to
+mean F1 and the other 30 contributed a net -0.0014. Shorter wording
+could thus explain the full net gain, though containment alone cannot
+establish semantic equivalence or isolate the effect of formatting.
+
 On docs the same prompt moved exact match by 0.34 but judged correctness
 by only 0.004. Compression reduced docs groundedness from 0.964 to 0.778.
 
@@ -357,7 +364,12 @@ by only 0.004. Compression reduced docs groundedness from 0.964 to 0.778.
 | HotpotQA | Compression | 150 | 56259 | 2229 | 768 | 0.019327 | 0.009663 | 58.47 |
 | HotpotQA | Hierarchical | 150 | 55291 | 2298 | 0 | 0.019345 | 0.009672 | 63.64 |
 
-Totals count each logical model call at its recorded usage even if
+Across all methods in this comparison, the ledger recorded 2,220 new
+successful replies at $0.471436 peak and $0.235718 estimated billed.
+Both amounts are lower bounds. The HyDE `SchemaRetryError` carried usage
+for both failed attempts, but the run did not persist that usage.
+
+The table above counts each logical model call at its recorded usage even if
 replayed. Divide by 50 for per-question figures. Call seconds sum provider
 durations and exclude local processing. Provider cache hits are included
 in input. Methods within each batch shared a cache namespace, so cost differences also reflect
