@@ -29,6 +29,7 @@ from ragkit.ingest.cleaners import register_cleaners
 from ragkit.pipelines.baseline import Baseline, RecordingClient
 from ragkit.pipelines.react import ReAct
 from ragkit.retrieve.fusion import RRF, Hybrid, MultiQuery, Transformed
+from ragkit.retrieve.stages import Hierarchical, register_stages
 from ragkit.retrieve.vector import VectorRetriever
 
 
@@ -38,6 +39,7 @@ def registry():
     register_datasets(r)
     register_cleaners(r)
     register_chunkers(r)
+    register_stages(r)
     r.register("index.embedder", "bge_small_en_v1_5", Variant(BGE))
     r.register("index.embedder", "minilm_l6_v2", Variant(MiniLM))
     r.register("index.store", "memory", Variant(VectorIndex))
@@ -55,17 +57,25 @@ def registry():
             requires=frozenset({"retrieve.fusion"}),
         ),
     )
-    for name in ("vector", "keyword", "hybrid"):
+    for name in ("vector", "keyword", "hybrid", "hierarchical", "small_to_big"):
+        params = {"k": int}
         needs = set() if name == "keyword" else {"index.embedder"}
+        if name == "hierarchical":
+            needs.add("ingest.chunker:sections")
+            params["n"] = int
+        if name == "small_to_big":
+            needs.add("ingest.chunker:parents")
         if name == "hybrid":
             needs.add("retrieve.fusion")
         r.register(
             "retrieve.retriever",
             name,
             Variant(
-                Hybrid if name == "hybrid" else VectorRetriever,
-                {"k": int},
-                frozenset({"k"}),
+                {"hybrid": Hybrid, "hierarchical": Hierarchical}.get(
+                    name, VectorRetriever
+                ),
+                params,
+                frozenset(params),
                 requires=frozenset(needs),
                 excludes=frozenset({"index.embedder"})
                 if name == "keyword"
@@ -125,16 +135,17 @@ def registry():
     return r
 
 
-def execute(config, dataset, client, embedder=None, *, score=False):
-    transform_client = None
+def _prepare(config, dataset, client, embedder, indexing_steps):
+    steps = []
+    originals, documents, chunks = {}, {}, []
+    processors = []
+    compression = None
     retriever = None
     k = 0
-    indexing = 0
     r = registry()
     recipe = config["pipeline"].copy()
     pipeline_type = r.lookup("pipeline", recipe.pop("name")).implementation
     if "retrieve" in config:
-        start = perf_counter()
 
         def component(slot, block):
             params = block.copy()
@@ -145,14 +156,33 @@ def execute(config, dataset, client, embedder=None, *, score=False):
             component("ingest.cleaners", block) for block in ingest.get("cleaners", [])
         ]
         chunker = component("ingest.chunker", ingest["chunker"])
-        chunks = []
+
+        def recorded(slot, block):
+            params = block.copy()
+            name = params.pop("name")
+            recorder = RecordingClient(
+                client, name, indexing_steps if slot == "ingest.enrichers" else steps
+            )
+            return r.lookup(slot, name).implementation(recorder, **params)
+
+        enrichers = [
+            recorded("ingest.enrichers", b) for b in ingest.get("enrichers", [])
+        ]
+        for block in config["retrieve"].get("postprocessors", []):
+            processor = component("retrieve.postprocessors", block)
+            if block["name"] == "compression":
+                compression = processor
+            else:
+                processors.append(processor)
         originals = {d.id: d for d in dataset.load()}
-        documents = {}
         for doc in originals.values():
             for cleaner in cleaners:
                 doc = cleaner.clean(doc)
             documents[doc.id] = doc
-            chunks.extend(chunker.chunk(doc))
+            sections = chunker.chunk(doc)
+            for enricher in enrichers:
+                sections = enricher.enrich(doc, sections)
+            chunks.extend(sections)
         settings = config["index"]
         retrieval = config["retrieve"]
         mode = retrieval["retriever"]["name"]
@@ -173,24 +203,22 @@ def execute(config, dataset, client, embedder=None, *, score=False):
                 cached_build(
                     vector, chunks, list(originals.values()), config, dense=True
                 )
-        if mode != "vector":
+        if mode in ("keyword", "hybrid"):
             keyword = KeywordIndex(metric if mode == "keyword" else bm25)
             cached_build(keyword, chunks, list(originals.values()), config, dense=False)
         factory = r.lookup("retrieve.retriever", mode).implementation
         if mode == "hybrid":
             retriever = factory(vector, keyword, fusion)
+        elif mode == "hierarchical":
+            retriever = factory(vector, retrieval["retriever"]["n"])
         else:
             retriever = factory(keyword if mode == "keyword" else vector)
         if retrieval.get("transforms"):
-            transform_client = RecordingClient(client, "multi_query")
             transforms = [
-                r.lookup("retrieve.transforms", block["name"]).implementation(
-                    transform_client, block["n"]
-                )
+                recorded("retrieve.transforms", block)
                 for block in retrieval["transforms"]
             ]
             retriever = Transformed(retriever, transforms, fusion)
-        indexing = perf_counter() - start
         k = config["retrieve"]["retriever"]["k"]
     generation = config["generate"].copy()
     generator = r.lookup("generate", generation.pop("name")).implementation
@@ -198,16 +226,29 @@ def execute(config, dataset, client, embedder=None, *, score=False):
         client,
         retriever,
         k,
-        transform_client,
+        steps=steps,
+        processors=processors,
+        compression=compression,
         generator=lambda recorder: generator(recorder, **generation),
         **recipe,
     )
+    return pipeline, originals, documents, chunks
+
+
+def execute(config, dataset, client, embedder=None, *, score=False):
+    indexing_steps = []
+    start = perf_counter()
+    indexing = None
     traces = {}
     scores = {}
     if score:
         config = dict(config, eval={"judge": "llm/v2"})
     complete = False
     try:
+        pipeline, originals, documents, chunks = _prepare(
+            config, dataset, client, embedder, indexing_steps
+        )
+        indexing = perf_counter() - start if pipeline.retriever else 0
         for question in dataset.load_questions():
             try:
                 answer, trace = pipeline.run(Query(question.question))
@@ -216,7 +257,7 @@ def execute(config, dataset, client, embedder=None, *, score=False):
             if score:
                 metrics = (
                     score_retrieval(question, trace, originals, documents, chunks)
-                    if retriever
+                    if pipeline.retriever
                     else {}
                 )
                 passages = trace.steps[-1].inputs["passages"]
@@ -229,16 +270,20 @@ def execute(config, dataset, client, embedder=None, *, score=False):
                     traces[question.id] = Trace((*trace.steps, *judge.steps))
         complete = True
     finally:
-        path = _save_run(config, traces, indexing, complete, scores)
+        if indexing is None:
+            indexing = perf_counter() - start
+        path = _save_run(
+            config, traces, indexing, complete, scores, Trace(tuple(indexing_steps))
+        )
     return path
 
 
-def _save_run(config, traces, indexing, complete, scores):
+def _save_run(config, traces, indexing, complete, scores, indexing_trace):
     totals = Usage(
         **{
             field.name: sum(
                 getattr(step.usage, field.name)
-                for trace in traces.values()
+                for trace in (indexing_trace, *traces.values())
                 for step in trace.steps
             )
             for field in fields(Usage)
@@ -260,7 +305,12 @@ def _save_run(config, traces, indexing, complete, scores):
     path = folder / "run.json"
     path.write_text(
         json.dumps(
-            {**asdict(run), "complete": complete, "indexing_seconds": indexing},
+            {
+                **asdict(run),
+                "complete": complete,
+                "indexing_seconds": indexing,
+                "indexing_trace": asdict(indexing_trace),
+            },
             ensure_ascii=False,
             indent=2,
         ),

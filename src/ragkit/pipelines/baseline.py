@@ -9,10 +9,10 @@ from ragkit.generate.prompting import ZeroShot
 class RecordingClient:
     """One recorder per component, sharing the run's underlying client."""
 
-    def __init__(self, client: ModelClient, component: str):
+    def __init__(self, client: ModelClient, component: str, steps=None):
         self.client = client
         self.component = component
-        self.steps = []
+        self.steps = [] if steps is None else steps
 
     def complete(self, messages, tools, schema, *, logprobs=False, prefix=None):
         try:
@@ -41,22 +41,26 @@ class Baseline:
         client: ModelClient,
         retriever: Retriever | None = None,
         k=0,
-        transform_client=None,
+        steps=None,
+        processors=(),
+        compression=None,
         generator=ZeroShot,
     ):
-        self.recorder = RecordingClient(client, "generate")
+        self.recorder = RecordingClient(client, "generate", steps)
         self.generator = generator(self.recorder)
         self.retriever = retriever
         self.k = k
         self.steps = self.recorder.steps
-        if transform_client:
-            transform_client.steps = self.steps
+        self.processors = processors
+        self.compression = compression
 
     def retrieve(self, query, steps):
         ranked = []
         if self.retriever is not None:
             start = perf_counter()
             ranked = self.retriever.retrieve(query, self.k)
+            for processor in self.processors:
+                ranked = processor.process(query, ranked)
             steps.append(
                 Step(
                     "retrieve",
@@ -65,6 +69,8 @@ class Baseline:
                     Usage(seconds=perf_counter() - start),
                 )
             )
+            if self.compression:
+                ranked = self.compression.process(query, ranked)
         return ranked
 
     def run(self, query: Query) -> tuple[Answer, Trace]:

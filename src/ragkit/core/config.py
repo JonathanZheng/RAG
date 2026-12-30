@@ -178,6 +178,12 @@ def _validate(config, registry):
                 raise ValueError(f"Unknown {slot}")
 
     visit(config)
+    transforms = config.get("retrieve", {}).get("transforms", [])
+    if any(b["name"] == "hyde" for b in transforms[:-1]):
+        raise ValueError("hyde must be last")
+    processors = config.get("retrieve", {}).get("postprocessors", [])
+    if any(b["name"] == "compression" for b in processors[:-1]):
+        raise ValueError("compression must be last")
     if "pipeline" not in config:
         raise ValueError("Missing pipeline")
     similarity = config.get("index", {}).get("similarity")

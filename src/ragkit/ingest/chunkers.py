@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 """Chunk cleaned text in characters and report original document coordinates."""
 
 import re
@@ -47,6 +49,21 @@ class DocumentStructure:
         )
 
 
+class ParentSections(Fixed):
+    def chunk(self, document):
+        return [
+            replace(
+                section,
+                search_texts=tuple(
+                    section.text[a:b]
+                    for a, b in self._ranges(section.text)
+                    if section.text[a:b].strip()
+                ),
+            )
+            for section in DocumentStructure().chunk(document)
+        ]
+
+
 def register_chunkers(registry: Registry):
     for name, cls in (("fixed", Fixed), ("recursive", Recursive)):
         registry.register(
@@ -54,4 +71,18 @@ def register_chunkers(registry: Registry):
             name,
             Variant(cls, {"size": int, "overlap": int}, validate=validate_window),
         )
-    registry.register("ingest.chunker", "document", Variant(DocumentStructure))
+    registry.register(
+        "ingest.chunker",
+        "document",
+        Variant(DocumentStructure, provides=frozenset({"sections"})),
+    )
+    registry.register(
+        "ingest.chunker",
+        "parent_sections",
+        Variant(
+            ParentSections,
+            {"size": int, "overlap": int},
+            provides=frozenset({"parents"}),
+            validate=validate_window,
+        ),
+    )
