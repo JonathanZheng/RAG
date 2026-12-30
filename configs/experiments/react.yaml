@@ -1,0 +1,2 @@
+extends: ../base.yaml
+pipeline: {name: react, max_steps: 3}

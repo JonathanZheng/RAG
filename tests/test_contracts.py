@@ -23,11 +23,19 @@ from ragkit.core.types import (
     Usage,
     Verdict,
 )
+from ragkit.generate.prompting import (
+    ChainOfThought,
+    ChainOfVerification,
+    FewShot,
+    SelfConsistency,
+    ZeroShot,
+)
 from ragkit.index.keyword import KeywordIndex, jaccard
 from ragkit.index.local import BGE, MiniLM, VectorIndex
 from ragkit.ingest.chunkers import DocumentStructure, Recursive
 from ragkit.ingest.cleaners import Boilerplate, Tagging, Whitespace
 from ragkit.ingest.fixed import Fixed
+from ragkit.pipelines.react import ReAct
 from ragkit.retrieve.fusion import RRF, Hybrid, MultiQuery
 from ragkit.retrieve.vector import VectorRetriever
 
@@ -308,7 +316,17 @@ def test_format(factory):
     assert CHUNK.text in formatter.format([HIT])
 
 
-@pytest.mark.parametrize("factory", [FakeGenerator])
+@pytest.mark.parametrize(
+    "factory",
+    [
+        FakeGenerator,
+        lambda: ZeroShot(FakeClient()),
+        lambda: FewShot(FakeClient()),
+        lambda: ChainOfThought(FakeClient()),
+        lambda: ChainOfVerification(FakeClient()),
+        lambda: SelfConsistency(FakeClient()),
+    ],
+)
 def test_generator(factory):
     generator: api.Generator = factory()
     answer = generator.generate(QUERY, [HIT])
@@ -348,7 +366,10 @@ def test_metric(factory):
     assert isfinite(metric.score(QUESTION, ANSWER, Trace(), [DOC], [CHUNK]))
 
 
-@pytest.mark.parametrize("factory", [FakePipeline])
+@pytest.mark.parametrize(
+    "factory",
+    [FakePipeline, lambda: ReAct(FakeClient(), FakeRetriever(), 1, max_steps=2)],
+)
 def test_pipeline(factory):
     pipeline: api.Pipeline = factory()
     answer, trace = pipeline.run(QUERY)
