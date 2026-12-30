@@ -26,15 +26,21 @@ def evaluate(question, answer, passages, client):
         )
     else:
         criteria.append("correctness")
-    if passages:
-        criteria.extend(["groundedness", "utilisation"])
     inputs = {
         "question": question.question,
         "answer": answer.text,
         "reference": question.gold_answer,
-        "passages": passages,
+        "passages": [],
     }
-    verdicts = LLMJudge(client).evaluate(criteria, inputs)
+    judge = LLMJudge(client)
+    verdicts = judge.evaluate(criteria, inputs)
+    if passages:
+        evidence = {
+            "question": question.question,
+            "answer": answer.text,
+            "passages": passages,
+        }
+        verdicts.update(judge.evaluate(["groundedness", "utilisation"], evidence))
     return scores | {key: v.score for key, v in verdicts.items()}
 
 

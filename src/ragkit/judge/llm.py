@@ -35,7 +35,19 @@ class LLMJudge:
             "required": criteria,
             "additionalProperties": False,
         }
-        scores = json.loads(self.client.complete(messages, [], schema).text)
+        reply = self.client.complete(messages, [], schema)
+        if reply.tool_calls or reply.finish_reason in ("content_filter", "tool_calls"):
+            raise ValueError("Expected an unfiltered judge response without tools")
+        scores = json.loads(reply.text)
+        if (
+            not isinstance(scores, dict)
+            or scores.keys() != rules.keys()
+            or any(
+                type(value) not in (float, int) or not 0 <= value <= 1
+                for value in scores.values()
+            )
+        ):
+            raise ValueError("Expected one finite score in [0, 1] per criterion")
         return {
             key: Verdict(scores[key] == 1, scores[key], rules[key]) for key in criteria
         }

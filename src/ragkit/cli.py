@@ -168,7 +168,7 @@ def execute(config, dataset, client, embedder=None, *, score=False):
     traces = {}
     scores = {}
     if score:
-        config = dict(config, eval={"judge": "llm/v1"})
+        config = dict(config, eval={"judge": "llm/v2"})
     complete = False
     try:
         for question in dataset.load_questions():
