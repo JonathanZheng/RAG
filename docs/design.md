@@ -19,7 +19,7 @@ The project has two layers:
 
 Modular RAG is the base design, not a variant. Naive RAG is the simplest recipe.
 
-Python, local embedding models, and a swappable model client that starts with Claude. Tests use a fake client, so they need no network or API key.
+Python, local embedding models, and a swappable model client that starts with Claude. Tests use a fake model client, a fake embedder and a fake reranker, including in the contract suites, so they need no network, API key or downloaded weights.
 
 ## Layout
 
@@ -48,17 +48,20 @@ Plain immutable records in `core`.
 
 | Type | Holds |
 |---|---|
-| `Document` | id, text, source, metadata |
-| `Chunk` | id, document id, character span in the original document, text, text to embed or index, metadata |
+| `Document` | id, text, source, metadata, offset map to the original text |
+| `Chunk` | id, document id, character span in the original document, text, search texts, metadata |
+| `Query` | text, kind (query or passage) |
 | `Scored` | chunk, score, which retriever found it |
 | `Question` | id, question, gold answer, gold spans, tags (dataset, split, kind) |
 | `Answer` | text, cited chunk ids, confidence if any |
-| `Verdict` | yes or no, score, reason |
+| `Verdict` | yes or no, score, reason, replacement text if a guard redacted |
 | `Usage` | input, output and cached tokens, cost, seconds |
 | `Trace` | ordered steps, each with component name, inputs, outputs and `Usage` |
 | `Run` | resolved config, versions, seed, per question trace and scores, totals |
 
-`text` and `text to embed` differ so that contextual retrieval and hypothetical questions can change what is searched without changing what the model reads.
+`text` is what the model reads. Search texts are what gets embedded or indexed, so contextual retrieval and hypothetical questions can change what is searched without changing the answer context. A chunk may have several; a search returns each chunk once, with its best score, and `k` counts distinct chunks.
+
+**Offsets.** A new document's offset map points each character to itself. A cleaner that edits text returns the document with the map updated, and inserted text maps to nothing. Chunkers work on the cleaned text, and one shared helper in `ingest` converts their spans through the map, so `Chunk` spans and gold spans always refer to the original.
 
 ## Interfaces
 
@@ -69,16 +72,20 @@ Plain immutable records in `core`.
 | `Chunker` | `chunk(Document) -> [Chunk]` | fixed, recursive, semantic |
 | `Enricher` | `enrich(Document, [Chunk]) -> [Chunk]` | contextual, hypothetical questions |
 | `Embedder` | `embed(texts, kind) -> vectors` | local models; `kind` is query or passage |
-| `Index` | `build([Chunk])`, `search(query, k) -> [Scored]` | flat vector, BM25, hierarchical, database |
-| `QueryTransform` | `transform(query) -> [query]` | rewrite, expand, HyDE |
-| `Retriever` | `retrieve(query, k) -> [Scored]` | vector, keyword, hybrid, small to big |
+| `Index` | `build([Chunk])`, `add([Chunk])`, `remove(document ids)`, `search(Query, k) -> [Scored]` | flat vector, BM25, hierarchical, database |
+| `QueryTransform` | `transform(Query) -> [Query]` | rewrite, multi query, HyDE |
+| `Retriever` | `retrieve(Query, k) -> [Scored]` | vector, keyword, hybrid, small to big |
+| `Fusion` | `fuse([[Scored]]) -> [Scored]` | reciprocal rank |
 | `PostProcessor` | `process(query, [Scored]) -> [Scored]` | rerank, diversity, compression, temporal |
+| `ContextFormat` | `format([Scored]) -> text` | plain, Token Oriented Object Notation |
 | `Generator` | `generate(query, [Scored]) -> Answer` | zero shot, few shot, chain of verification |
 | `Judge` | `judge(criterion, inputs) -> Verdict` | LLM, Jev or AnyJev, Gemini |
-| `Guard` | `check(text, stage) -> Verdict` | injection, moderation, personal data |
+| `Guard` | `check(text, stage) -> Verdict`, stage is input, documents or output | injection, moderation, personal data |
 | `ModelClient` | `complete(messages, tools, schema) -> reply with Usage` | Claude, fake |
 | `Metric` | `score(Question, Answer, Trace) -> number` | recall, correctness, groundedness |
 | `Pipeline` | `run(query) -> (Answer, Trace)` | one per architecture |
+
+One shared retrieval step in `retrieve/` runs the transforms, calls the retriever once per resulting query and merges all ranked lists with `Fusion`. A hybrid retriever merges its two lists the same way. A HyDE query has kind passage, so it is embedded as a passage. Post processors and generators get the user's original question.
 
 Libraries (embedding, BM25, reranking, vector database, vendor SDKs) are imported only inside the adapter that implements one of these.
 
@@ -90,36 +97,62 @@ One YAML file fully describes a run. `configs/base.yaml` is the baseline. An exp
 # configs/base.yaml
 seed: 7
 dataset: {name: docs, split: dev}
-model: {name: claude, id: claude-sonnet-5-6, effort: low, max_tokens: 2000}
+model: {name: claude, id: claude-sonnet-5-6, effort: low, max_tokens: 2000, prompt_cache: false}
 ingest:
   cleaners: []
   chunker: {name: fixed, size: 400, overlap: 60}
   enrichers: []
 index:
+  store: {name: flat}
   embedder: {name: local, model: BAAI/bge-small-en-v1.5}
   similarity: cosine
 retrieve:
   transforms: []
   retriever: {name: vector, k: 20}
+  fusion: {name: rrf}
   postprocessors: []
   context_tokens: 2000
-generate: {name: zero_shot, prompt: answer/v1}
+generate:
+  name: zero_shot
+  prompt: answer/v1
+  context_format: {name: plain}
+  separate_content: false
 guards: []
 pipeline: {name: naive}
 eval:
   judge: {name: llm, model: claude-sonnet-5-6, prompt: judge/v1}
+  repeats: 3
 ```
 
 ```yaml
 # configs/experiments/hybrid.yaml
 extends: ../base.yaml
 retrieve:
-  retriever: {name: hybrid, k: 20, fusion: rrf}
+  retriever: {name: hybrid, k: 20}
 ```
+
+```yaml
+# configs/experiments/rag_fusion.yaml
+extends: ../base.yaml
+retrieve:
+  transforms: [{name: multi_query, n: 4}]
+```
+
+```yaml
+# configs/experiments/no_retrieval.yaml
+extends: ../base.yaml
+pipeline: {name: no_retrieval}
+ingest: null
+index: null
+retrieve: null
+```
+
+`index.store` picks the vector store; keyword and hybrid retrievers also build a BM25 index. `generate.separate_content` turns on the separation of documents from instructions (#23). Guards run in the order listed, each at its own stage.
 
 Merge rules:
 
 - Maps merge key by key. Lists are replaced.
+- A key set to `null` removes the inherited key.
 - A block whose `name` changes is replaced whole, so old parameters do not leak into the new variant.
 - Unknown keys and unknown names are errors.
 - The model ids, embedder and sizes above are examples. The baseline values are fixed in the issue that builds it.
@@ -134,17 +167,17 @@ Each variant declares what it `provides` and `requires`. The loader checks the w
 | HyDE requires vector search | Planned rule. See point 1 below |
 | Jaccard requires token sets, not dense vectors | It compares sets |
 | Database store supports only its own similarity metrics | Store limitation |
-| Hybrid and RAG Fusion require a fusion method | Several ranked lists must be merged |
+| Hybrid retrieval and multi query transforms require `fusion` | Several ranked lists must be merged |
 | Small to big requires a chunker that records parents | Needs the parent span |
 | Hierarchical and tree retrieval require document structure | Needs headings or sections |
 | Source citations require a generator that returns chunk ids | Otherwise there is nothing to check |
-| No retrieval and cache augmented recipes reject retriever settings | They would be silently ignored |
+| No retrieval requires `ingest`, `index` and `retrieve` to be null; cache augmented requires `index`, `retrieve` and `ingest.chunker` to be null | Settings would be silently ignored |
 | Looping recipes require `max_steps` | A loop must end |
 | A recipe that needs tools requires a model client with tools | ReAct, Agentic RAG, A-RAG |
 
 ### Index cache
 
-The key is a hash of everything that changes what is stored: corpus content, cleaners, chunker, enrichers (including their model and prompt version) and embedder, each with its parameters. A keyword index leaves the embedder out. A similarity metric is applied at search time and is left out, unless a store fixes it at build time.
+The key is a hash of everything that changes what is stored: corpus content, cleaners, chunker, enrichers, store and embedder, each with its parameters. A chunker or enricher that uses an embedder or a model puts it, and any prompt version, in the key. A keyword index leaves out the search embedder, not one the chunker used. A similarity metric is applied at search time and is left out, unless a store fixes it at build time.
 
 ### Run records
 
@@ -200,22 +233,35 @@ A download script fetches the public data at a pinned version. Only our own ques
 
 **Retrieval.** Recall at k, MRR and nDCG. Chunk ids differ between chunkers, so relevance is judged against **gold spans in the original document**, never chunk ids:
 
-- Recall at k is the share of gold spans covered by the top k chunks. For multi step questions, also report whether all were found.
-- A chunk is relevant if it covers a gold span that no higher ranked chunk covers, so overlapping chunks are not counted twice.
+- **Recall at k** is the share of gold characters inside the top k chunk spans, counted once. Text a cleaner deleted counts as missed.
+- A gold span is **found** at the first rank where the chunks so far contain at least half of it. For multi step questions, also report whether all spans were found.
+- **MRR** uses the first rank at which any span is found.
+- **nDCG** gives each rank a gain equal to the number of spans newly found there. The ideal ranking takes, from the same index, the chunk that finds the most remaining spans first. A span the index cannot find still counts in the ideal, as one chunk of its own.
 - Report at a fixed k and at a fixed context token budget. A fixed k alone favours large chunks.
-- A cleaner that edits text keeps a map back to the original positions.
+- Scores are taken on the ranked list after reranking, diversity and temporal weighting, and before compression. Compression is judged on answers and tokens only.
 
-**Answers.** Correctness (exact match and token F1 where the gold answer is short, plus a judge), groundedness, completeness and utilisation (judge). The judge, its model and its prompt stay the same across every run being compared, and a small hand rated sample checks that it agrees with a person.
+**Answers.** Correctness (token F1 on HotpotQA, a judge on the documentation; exact match is also reported), groundedness, completeness and utilisation (judge). The judge, its model and its prompt stay the same across every run being compared, and a small hand rated sample checks that it agrees with a person.
 
 **Cost.** Tokens, money and latency per question, with indexing cost reported separately. Answer caches are off during evaluation.
 
 **Safety.** Attack success rate with and without each defence, plus how often a defence blocks a normal question.
 
+**What decides.** Fixed before any run. Other metrics are reported but do not pick the winner.
+
+| Area | Primary metric | Deciding `dev` set |
+|---|---|---|
+| Data, retrieval | recall at the token budget (correctness for compression) | documentation |
+| Prompting, architectures | correctness | HotpotQA |
+| Cost reductions (#20) | cost per question | HotpotQA |
+| Safety | attack success rate, with no rise in blocked normal questions | attack set |
+
+A variant wins if it improves the primary metric on the deciding set and does not reliably lose on the other (for cost reductions, does not reliably lose correctness on either). Between variants that cannot be separated, take the cheaper one.
+
 **Procedure.**
 
-1. Record the baseline and the no retrieval baseline.
-2. Change one thing at a time against the baseline, on `dev`.
-3. Compare question by question and report the mean difference with a bootstrap confidence interval. A difference whose interval includes zero is not a win.
+1. Run the baseline and the no retrieval baseline `eval.repeats` times each, and record the spread between runs.
+2. Change one thing at a time against the baseline, on `dev`. A variant that calls the model, in indexing or answering, is repeated the same way, rebuilding what the model built.
+3. Average each question's scores over the repeats, then report the mean difference with a bootstrap confidence interval. It is not a win if the interval includes zero or the difference is within the baseline spread.
 4. Combine the winners, adding one at a time to check each still helps.
 5. Run the final combination and the baseline on `test`.
 
@@ -234,13 +280,13 @@ Recommendations only. The issues have not been edited.
 9. **ReAct is a loop with tools, not only a prompt.** Recommendation: build it in `pipelines/`, still tracked by #19.
 10. **Combining winners can mislead.** Techniques interact, and choosing on the same questions that you report inflates results. The procedure above adds a `test` split and rechecks the combination for this reason.
 11. **HotpotQA comes from Wikipedia**, so the model may answer without retrieval. The same is true of popular documentation. The no retrieval baseline shows how much. Prefer questions about specific, versioned details.
-12. **Some Awesome-RAG items have no issue:** query routing and intent detection, backup and recovery, encryption, and sandboxing. Recommendation: add query routing to #27, and record the other three as out of scope in #33.
+12. **Some Awesome-RAG items have no issue:** query routing and intent detection, backup and recovery, encryption, sandboxing, and approximate indexes (HNSW and IVF). Recommendation: add query routing to #27; have #33 compare HNSW and IVF with the flat index; and record backup, encryption and sandboxing as out of scope in #33.
 
 ## Open questions for the owner
 
 1. Which of the recommendations above do you accept?
 2. Which Claude model for answers and for judging, and is there a spending limit per comparison? Agentic chunking, contextual retrieval and judging make many calls.
 3. Are the Kubernetes docs a good choice for the long documents, and who checks the drafted questions?
-4. How many questions per split? Proposed: 200 `dev` and 200 `test` from HotpotQA, 100 and 100 from the documentation.
+4. How many questions per split? Proposed: 200 `dev` and 200 `test` from HotpotQA, 100 and 100 from the documentation. Sets this small may leave small differences inconclusive.
 5. Do you have access to Jev and Gemini for #21, or should AnyJev on a local model stand in?
 6. What hardware runs the local models? This limits the choice of embedders, reranker and AnyJev.
