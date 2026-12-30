@@ -1,0 +1,5 @@
+extends: base.yaml
+ingest: null
+index: null
+retrieve: null
+pipeline: {name: no_retrieval}

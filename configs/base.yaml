@@ -1,0 +1,13 @@
+seed: 0
+dataset: {name: hotpotqa, split: dev, small: true}
+model: {name: deepseek, id: deepseek-flash, thinking: false, temperature: 0, max_tokens: 256}
+ingest:
+  chunker: {name: fixed, size: 800, overlap: 120}
+index:
+  embedder: {name: bge_small_en_v1_5}
+  store: {name: memory}
+  similarity: cosine
+retrieve:
+  retriever: {name: vector, k: 5}
+generate: {name: direct}
+pipeline: {name: naive}
