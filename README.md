@@ -54,8 +54,7 @@ Each command prints the path to a private `runs/<id>/run.json`. It contains the
 resolved config, revision, UTC date, indexing time and per-question steps.
 Read `retrieve.outputs.ranked` before any compression, `generate.outputs.reply`
 for reasoning and model fingerprint, and `answer.outputs.answer` for the
-final answer. Totals sum step usage and exclude indexing. Scores are reserved
-for evaluation. Keep runs local because they include prompts and corpus text.
+final answer. Totals sum step usage and exclude indexing. Add `--score` to evaluate answers and retrieval. Keep runs local because they include prompts and corpus text.
 
 The CLI checks required headroom before loading the dataset. Each call
 needs the full reservation available even for a short question. Allow
@@ -92,3 +91,39 @@ Indexes in `.cache/index/` contain corpus text. Keep them private and remove
 the directory to force rebuilding. Search metrics share the same stored
 features. Changes to the corpus, ingest settings, chunks or store invalidate
 both indexes. Changing the embedding model invalidates only the vector index.
+
+### Score and compare
+
+Scoring makes one additional model call per question, subject to the same
+retry policy and spending limit. Use the paths printed by the two commands
+in the report command. For documentation, substitute `configs/docs.yaml`
+and `configs/docs_no_retrieval.yaml`.
+
+```sh
+FIRST_RUN=$(uv run --locked ragkit configs/base.yaml --score --limit-usd "$LIMIT_USD")
+SECOND_RUN=$(uv run --locked ragkit configs/no_retrieval.yaml --score --limit-usd "$LIMIT_USD")
+uv run --locked python3 -m ragkit.eval.report "$FIRST_RUN" "$SECOND_RUN"
+```
+
+The offline report accepts two or more complete runs with matching questions,
+dataset and model and judge settings. It averages available scores, shows
+unavailable metrics as n/a, and sums tokens, peak and estimated billed USD
+and step seconds (including judging). Indexing time is separate.
+
+The trace contract for [baseline scores](docs/results/baseline.md) is as follows.
+
+* `retrieve.inputs.query` and `retrieve.inputs.k` describe the search.
+  `retrieve.outputs.ranked` holds ordered Scored records after ranking and
+  before compression. Recall counts unique surviving non-whitespace gold
+  characters in original coordinates. A span is found at half coverage.
+  MRR uses the first such rank, all_found requires every span, and nDCG
+  discounts newly found spans against a greedy ordering of indexed chunks.
+* `answer.inputs.query` and `answer.inputs.passages` record the question and
+  actual evidence given to the generator. `answer.outputs.answer` holds the
+  final Answer. Exact match and HotpotQA token F1 ignore case, ASCII
+  punctuation, English articles and extra whitespace.
+* `generate` and `judge` store `inputs.messages` and `outputs.reply`.
+  The [judge](src/ragkit/judge/llm.py) grades documentation correctness and
+  both datasets' completeness against the reference. With passages it also
+  grades support for claims (groundedness) and use of relevant evidence
+  (utilisation). Each score ranges from zero to one.

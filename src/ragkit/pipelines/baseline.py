@@ -2,6 +2,7 @@ import json
 from time import perf_counter
 
 from ragkit.core.interfaces import ModelClient, Retriever
+from ragkit.core.models import SchemaRetryError
 from ragkit.core.types import Answer, Query, Step, Trace, Usage
 
 
@@ -14,9 +15,20 @@ class RecordingClient:
         self.steps = []
 
     def complete(self, messages, tools, schema, *, logprobs=False, prefix=None):
-        reply = self.client.complete(
-            messages, tools, schema, logprobs=logprobs, prefix=prefix
-        )
+        try:
+            reply = self.client.complete(
+                messages, tools, schema, logprobs=logprobs, prefix=prefix
+            )
+        except SchemaRetryError as error:
+            self.steps.append(
+                Step(
+                    self.component,
+                    {"messages": messages},
+                    {"failed": True},
+                    error.usage,
+                )
+            )
+            raise
         self.steps.append(
             Step(self.component, {"messages": messages}, {"reply": reply}, reply.usage)
         )
@@ -75,5 +87,12 @@ class Baseline:
         self.recorder.steps.clear()
         answer = self.generator.generate(query, ranked)
         steps.extend(self.recorder.steps)
-        steps.append(Step("answer", {"query": query}, {"answer": answer}, Usage()))
+        steps.append(
+            Step(
+                "answer",
+                {"query": query, "passages": [hit.chunk.text for hit in ranked]},
+                {"answer": answer},
+                Usage(),
+            )
+        )
         return answer, Trace(tuple(steps))

@@ -10,8 +10,10 @@ from uuid import uuid4
 from ragkit.core.config import load_config
 from ragkit.core.models import SpendingLimit, register_models
 from ragkit.core.registry import Registry, Variant
-from ragkit.core.types import Query, Run, Usage
+from ragkit.core.types import Query, Run, Trace, Usage
 from ragkit.eval.datasets import register_datasets
+from ragkit.eval.metrics import evaluate
+from ragkit.eval.metrics import retrieval as score_retrieval
 from ragkit.index.keyword import KeywordIndex, bm25, jaccard
 from ragkit.index.local import BGE, MiniLM, VectorIndex, cosine, dot, euclidean
 from ragkit.index.rows import cached_build
@@ -97,7 +99,7 @@ def registry():
     return r
 
 
-def execute(config, dataset, client, embedder=None):
+def execute(config, dataset, client, embedder=None, *, score=False):
     transform_client = None
     retriever = None
     k = 0
@@ -116,10 +118,12 @@ def execute(config, dataset, client, embedder=None):
         ]
         chunker = component("ingest.chunker", ingest["chunker"])
         chunks = []
-        documents = list(dataset.load())
-        for doc in documents:
+        originals = {d.id: d for d in dataset.load()}
+        documents = {}
+        for doc in originals.values():
             for cleaner in cleaners:
                 doc = cleaner.clean(doc)
+            documents[doc.id] = doc
             chunks.extend(chunker.chunk(doc))
         settings = config["index"]
         retrieval = config["retrieve"]
@@ -138,10 +142,12 @@ def execute(config, dataset, client, embedder=None):
             if injected:
                 vector.build(chunks)
             else:
-                cached_build(vector, chunks, documents, config, dense=True)
+                cached_build(
+                    vector, chunks, list(originals.values()), config, dense=True
+                )
         if mode != "vector":
             keyword = KeywordIndex(metric if mode == "keyword" else bm25)
-            cached_build(keyword, chunks, documents, config, dense=False)
+            cached_build(keyword, chunks, list(originals.values()), config, dense=False)
         factory = r.lookup("retrieve.retriever", mode).implementation
         if mode == "hybrid":
             retriever = factory(vector, keyword, fusion)
@@ -160,17 +166,35 @@ def execute(config, dataset, client, embedder=None):
         k = config["retrieve"]["retriever"]["k"]
     pipeline = Baseline(client, retriever, k, transform_client)
     traces = {}
+    scores = {}
+    if score:
+        config = dict(config, eval={"judge": "llm/v1"})
     complete = False
     try:
         for question in dataset.load_questions():
-            _, traces[question.id] = pipeline.run(Query(question.question))
+            answer, trace = pipeline.run(Query(question.question))
+            traces[question.id] = trace
+            if score:
+                metrics = (
+                    score_retrieval(question, trace, originals, documents, chunks)
+                    if retriever
+                    else {}
+                )
+                passages = trace.steps[-1].inputs["passages"]
+                judge = RecordingClient(client, "judge")
+                try:
+                    scores[question.id] = metrics | evaluate(
+                        question, answer, passages, judge
+                    )
+                finally:
+                    traces[question.id] = Trace((*trace.steps, *judge.steps))
         complete = True
     finally:
-        path = _save_run(config, traces, indexing, complete)
+        path = _save_run(config, traces, indexing, complete, scores)
     return path
 
 
-def _save_run(config, traces, indexing, complete):
+def _save_run(config, traces, indexing, complete, scores):
     totals = Usage(
         **{
             field.name: sum(
@@ -189,7 +213,7 @@ def _save_run(config, traces, indexing, complete):
         {"commit": commit or "unknown", "date": datetime.now(UTC).isoformat()},
         config["seed"],
         traces,
-        {},
+        scores,
         totals,
     )
     folder = Path("runs") / uuid4().hex
@@ -210,6 +234,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("config", type=Path)
     parser.add_argument("--limit-usd", required=True)
+    parser.add_argument("--score", action="store_true")
     args = parser.parse_args()
     r = registry()
     config = load_config(args.config, r)
@@ -222,4 +247,4 @@ def main():
         client.preflight()
     dataset = config["dataset"].copy()
     source = r.lookup("dataset", dataset.pop("name")).implementation(**dataset)
-    print(execute(config, source, client))
+    print(execute(config, source, client, score=args.score))
