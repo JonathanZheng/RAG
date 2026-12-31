@@ -36,12 +36,13 @@ class Agent(Limited):
         ]
         seen = []
         hits = {}
+        previews = {}
         opened = set()
         for _ in range(self.max_steps):
             evidence = {
                 key: hit.chunk.text
                 if not self.keyword or key in opened
-                else hit.chunk.text[:160]
+                else previews[key]
                 for key, hit in hits.items()
             }
             reply = self.recorder.complete(
@@ -82,7 +83,17 @@ class Agent(Limited):
                     Step("chunk", {"id": text}, {"chunk": hits[text].chunk}, Usage())
                 )
             else:
-                for hit in super().retrieve(Query(text), steps, tools[name]):
+                search = Query(text)
+                ranked = self.search(search, steps, tools[name])
+                visible = (
+                    self.compression.process(search, ranked)
+                    if self.compression
+                    else ranked
+                )
+                if self.keyword:
+                    for hit in visible:
+                        previews.setdefault(hit.chunk.id, hit.chunk.text[:160])
+                for hit in ranked if self.keyword else visible:
                     hits.setdefault(hit.chunk.id, hit)
         if not hits and not any(s.component == "retrieve" for s in steps):
             steps.append(
@@ -90,6 +101,6 @@ class Agent(Limited):
             )
         return (
             [hits[key] for key in hits if key in opened]
-            if opened
+            if self.keyword
             else list(hits.values())
         )

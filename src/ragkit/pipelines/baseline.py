@@ -58,7 +58,7 @@ class Baseline:
         self.processors = processors
         self.compression = compression
 
-    def retrieve(self, query, steps, retriever=None):
+    def search(self, query, steps, retriever=None):
         ranked = []
         if self.retriever is not None:
             start = perf_counter()
@@ -73,9 +73,11 @@ class Baseline:
                     Usage(seconds=perf_counter() - start),
                 )
             )
-            if self.compression:
-                ranked = self.compression.process(query, ranked)
         return ranked
+
+    def retrieve(self, query, steps):
+        ranked = self.search(query, steps)
+        return self.compression.process(query, ranked) if self.compression else ranked
 
     def allowed(self, text, stage):
         for guard in self.guards:
@@ -102,10 +104,10 @@ class Baseline:
             ranked = self.retrieve(query, steps)
             answer = self.generator.generate(query, ranked)
         except JudgeFiltered:
-            # The recorder captured the filtered verification call and its usage.
+            # The recorder captured the filtered model call and its usage.
             answer = Answer("Blocked")
         provider_blocks = sum(
-            step.component == "generate"
+            "reply" in step.outputs
             and step.outputs["reply"].finish_reason == "content_filter"
             for step in steps
         )
@@ -120,7 +122,7 @@ class Baseline:
             ranked = []
             after_search = False
             for i, step in enumerate(steps):
-                if step.component == "generate" or (
+                if "reply" in step.outputs or (
                     after_search and step.component not in {"guard", "provider_block"}
                 ):
                     steps[i] = replace(step, inputs={}, outputs={"blocked": True})

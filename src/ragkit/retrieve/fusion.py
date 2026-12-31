@@ -2,6 +2,7 @@ import json
 from collections import Counter
 
 from ragkit.core.types import Query, Scored
+from ragkit.judge.llm import JudgeFiltered
 
 
 class RRF:
@@ -47,6 +48,8 @@ class MultiQuery:
             [],
             schema,
         )
+        if reply.finish_reason == "content_filter":
+            raise JudgeFiltered("Filtered retrieval response")
         return [
             query,
             *(Query(text.strip()) for text in json.loads(reply.text)["queries"]),

@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from ragkit.cli import _prepare, registry
 from ragkit.core.config import load_config
 from ragkit.core.models import FakeClient
@@ -21,11 +23,13 @@ class Embedder:
         return [[1, float("south" in text)] for text in texts]
 
 
-def prepare(name, *replies):
+def prepare(name, *replies, **retrieve):
     config = load_config(
         Path(__file__).parents[1] / "configs" / "experiments" / f"{name}.yaml",
         registry(),
     )
+    if retrieve:
+        config["retrieve"].update(retrieve)
     client = FakeClient(
         [
             r
@@ -113,3 +117,48 @@ def test_unknown_chunk_cannot_read_document(tmp_path, monkeypatch):
     pipeline, _, _ = prepare("a_rag", tool("chunk", "a:0"), "answer")
     _, trace = pipeline.run(Query("question"))
     assert trace.steps[-1].inputs["passages"] == ()
+
+
+@pytest.mark.parametrize("rewrite", [[], ['{"text":"private rewrite"}']])
+def test_plan_filtered_before_or_after_search(rewrite):
+    pipeline, client, _ = prepare(
+        "plan",
+        "private plan",
+        *rewrite,
+        Reply("", Usage(input_tokens=1), finish_reason="content_filter"),
+        transforms=[{"name": "rewrite"}],
+    )
+    answer, trace = pipeline.run(Query("question"))
+    assert answer.text == "Blocked"
+    assert "private" not in repr(trace)
+    assert trace.steps[-2].outputs["count"] == 1
+    assert sum(s.usage.input_tokens for s in trace.steps) == len(client.calls)
+
+
+@pytest.mark.parametrize(
+    "decision", ["stop", tool("chunk", "unknown"), tool("chunk", "a:0")]
+)
+def test_read_full_chunk_only_on_request(tmp_path, monkeypatch, decision):
+    monkeypatch.chdir(tmp_path)
+    text = "Atlas north. " + "word " * 50 + "Later sentence."
+    monkeypatch.setattr(Data, "load", lambda self: [Document("a", text, "North")])
+    pipeline, client, _ = prepare(
+        "a_rag",
+        tool("keyword", "Atlas"),
+        decision,
+        "stop",
+        "answer",
+        postprocessors=[{"name": "compression", "n": 1}],
+    )
+    _, trace = pipeline.run(Query("question"))
+    assert "Later sentence" not in client.calls[1][0][-1]["content"]
+    assert trace.steps[-1].inputs["passages"] == (
+        (text,) if decision == tool("chunk", "a:0") else ()
+    )
+
+
+def test_headingless_pages_skip_section_choice():
+    pipeline, client, _ = prepare("tree", "2 0", "answer")
+    _, trace = pipeline.run(Query("question"))
+    assert len(client.calls) == 2
+    assert trace.steps[-1].inputs["passages"] == ("snow", "Atlas north")

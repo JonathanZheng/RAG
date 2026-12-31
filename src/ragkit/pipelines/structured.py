@@ -67,7 +67,12 @@ class Tree:
         ids = list(self.sections)
         selected = self.choose(query, [self.documents[i].source for i in ids], k)
         leaves = [c for i in selected for c in self.sections[ids[i]]]
-        picks = self.choose(query, [c.text.splitlines()[0][:160] for c in leaves], k)
+        # Headingless pages are leaves. Keep their document order without reranking.
+        picks = range(len(leaves))
+        if len(leaves) > len(selected):
+            picks = self.choose(
+                query, [c.text.splitlines()[0][:160] for c in leaves], k
+            )
         return [
             Scored(leaves[i], 1 / (rank + 1), "tree") for rank, i in enumerate(picks)
         ]
