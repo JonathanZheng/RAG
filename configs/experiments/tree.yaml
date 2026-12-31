@@ -1,0 +1,5 @@
+extends: ../base.yaml
+ingest: {chunker: {name: document}}
+index: null
+retrieve: null
+pipeline: {name: tree, k: 5}

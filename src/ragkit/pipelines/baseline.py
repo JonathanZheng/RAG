@@ -58,11 +58,11 @@ class Baseline:
         self.processors = processors
         self.compression = compression
 
-    def retrieve(self, query, steps):
+    def retrieve(self, query, steps, retriever=None):
         ranked = []
         if self.retriever is not None:
             start = perf_counter()
-            ranked = self.retriever.retrieve(query, self.k)
+            ranked = (retriever or self.retriever).retrieve(query, self.k)
             for processor in self.processors:
                 ranked = processor.process(query, ranked)
             steps.append(
@@ -125,6 +125,8 @@ class Baseline:
                 ):
                     steps[i] = replace(step, inputs={}, outputs={"blocked": True})
                 if step.component == "retrieve":
+                    if step.inputs.get("query") != query and not after_search:
+                        steps[i] = replace(step, inputs={"k": self.k})
                     after_search = True
         steps.append(
             Step(

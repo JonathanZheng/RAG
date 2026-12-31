@@ -15,9 +15,7 @@ CORRECTION = {
 }
 
 
-class Adaptive(Baseline):
-    route = None
-
+class Limited(Baseline):
     def __init__(self, *args, max_steps, **kwargs):
         super().__init__(*args, **kwargs)
         self.max_steps = max_steps
@@ -32,6 +30,10 @@ class Adaptive(Baseline):
         if reply.finish_reason != "stop" or reply.tool_calls:
             return ""
         return reply.text.strip()
+
+
+class Adaptive(Limited):
+    route = None
 
     def retrieve(self, query, steps):
         route = self.route
