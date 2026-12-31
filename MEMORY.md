@@ -8,3 +8,4 @@ Durable facts, one per line. Put details in `memory/` and point to them from her
 - Dense cache keys include the pinned model and tokenizer hashes, truncation length and passage version. Bump the version when preprocessing or pooling changes.
 - Snapshot completed model steps even when a question fails. Incomplete runs use those steps to total usage.
 - During generation, filtered verification replies must reach Baseline block accounting so it redacts drafts and retains usage.
+- Blocked traces can copy generated searches into transforms, later retrieval steps and answer passages. Redact those copies while keeping first-search metrics and usage.

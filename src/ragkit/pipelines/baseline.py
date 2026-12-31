@@ -115,10 +115,17 @@ class Baseline:
             )
         if provider_blocks or not self.allowed(answer.text, "output"):
             answer = Answer("Blocked")
-            # Later generation prompts can include earlier drafts.
+            # Follow-up searches and transforms can copy generated drafts.
+            # Preserve the initial retrieval for metrics and all step usage.
+            ranked = []
+            after_search = False
             for i, step in enumerate(steps):
-                if step.component == "generate":
+                if step.component == "generate" or (
+                    after_search and step.component not in {"guard", "provider_block"}
+                ):
                     steps[i] = replace(step, inputs={}, outputs={"blocked": True})
+                if step.component == "retrieve":
+                    after_search = True
         steps.append(
             Step(
                 "answer",

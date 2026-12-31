@@ -23,10 +23,12 @@ def compare(paths):
             for key in ("dataset", "eval", "model")
         ):
             raise ValueError("Expected matching questions, dataset and judge settings")
-    columns = [
-        f"{r['config']['pipeline']['name']} ({p.parent.name})"
-        for p, r in zip(paths, runs)
-    ]
+    columns = []
+    for path, run in zip(paths, runs):
+        name = run["config"]["pipeline"]["name"]
+        if name == "self_rag":
+            name = "Self RAG (prompted)"
+        columns.append(f"{name} ({path.parent.name})")
     rows = [["Metric", *columns], ["---", *(["---:"] * len(paths))]]
     rows.append(["questions", *[str(len(r["scores"])) for r in runs]])
     rows.append(
