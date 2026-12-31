@@ -8,6 +8,7 @@ from pathlib import Path
 from ragkit.core.registry import Variant
 from ragkit.core.types import Query
 from ragkit.index.local import LocalEncoder, VectorIndex
+from ragkit.judge.llm import JudgeFiltered
 
 
 def generate(client, instruction, text):
@@ -28,6 +29,8 @@ def generate(client, instruction, text):
         [],
         schema,
     )
+    if reply.finish_reason == "content_filter":
+        raise JudgeFiltered("Filtered retrieval response")
     return json.loads(reply.text)["text"].strip()
 
 

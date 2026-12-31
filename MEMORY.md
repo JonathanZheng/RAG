@@ -10,3 +10,4 @@ Durable facts, one per line. Put details in `memory/` and point to them from her
 - During generation, filtered verification replies must reach Baseline block accounting so it redacts drafts and retains usage.
 - Blocked traces can copy generated searches into transforms, later retrieval steps and answer passages. Redact those copies while keeping first-search metrics and usage.
 - TOON requires lowercase Unicode escapes for backspace and form feed. JSON short escapes for these controls are invalid in TOON.
+- A Plan rewrite can contain generated text before the first retrieval. Check filtering before parsing transform JSON and redact all recorded model replies on a block.

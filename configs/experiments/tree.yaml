@@ -1,0 +1,6 @@
+extends: ../base.yaml
+dataset: {name: docs, split: dev, small: true}
+ingest: {chunker: {name: document}}
+index: null
+retrieve: null
+pipeline: {name: tree, k: 5}

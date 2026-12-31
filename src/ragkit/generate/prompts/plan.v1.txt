@@ -1,0 +1,1 @@
+Plan searches to answer the question. Return only search queries, one per line, up to limit. Include names and context in each query.

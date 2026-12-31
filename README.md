@@ -197,3 +197,9 @@ Fill only `complete` with 1 if the answer covers all requested information
 in the reference, allowing equivalent wording, or 0 otherwise. Leave unsure
 rows blank. Import against the same run to see the rated count and fraction
 agreeing with the judge (only a score of 1 counts as yes).
+
+### Retrieval experiments
+
+- `graph.yaml` expands top hits by one hop through shared capitalized words, a heuristic for names.
+- `tree.yaml` uses Kubernetes Markdown for a two-level PageIndex approximation. The model selects documents, then sibling sections by heading. A page without headings is a single leaf. If every selected page has one leaf, the document ranking is final.
+- `a_rag.yaml` shows previews from keyword and semantic searches. Compression applies to previews. Only explicit chunk reads supply full passages to the answer.

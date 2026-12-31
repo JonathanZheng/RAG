@@ -10,7 +10,7 @@ from uuid import uuid4
 from ragkit.core.config import load_config
 from ragkit.core.models import SpendingLimit, cache_report, register_models
 from ragkit.core.registry import Registry, Variant
-from ragkit.core.types import Query, Run, Trace, Usage
+from ragkit.core.types import Chunk, Query, Run, Scored, Span, Trace, Usage
 from ragkit.eval.attacks import Attacks
 from ragkit.eval.datasets import register_datasets
 from ragkit.eval.metrics import evaluate
@@ -32,7 +32,9 @@ from ragkit.ingest.cleaners import register_cleaners
 from ragkit.judge.anyjev import AnyJev
 from ragkit.pipelines.adaptive import Adaptive, Corrective, Flare, SelfRAG
 from ragkit.pipelines.baseline import Baseline, RecordingClient
+from ragkit.pipelines.planning import Agent, Plan
 from ragkit.pipelines.react import ReAct
+from ragkit.pipelines.structured import CacheApproximation, Graph, Tree
 from ragkit.retrieve.fusion import RRF, Hybrid, MultiQuery, Transformed
 from ragkit.retrieve.stages import Hierarchical, register_stages
 from ragkit.retrieve.vector import VectorRetriever
@@ -85,6 +87,7 @@ def registry():
                 ),
                 params,
                 frozenset(params),
+                provides=frozenset({"dense_only"}) if name == "vector" else frozenset(),
                 requires=frozenset(needs),
                 excludes=frozenset({"index.embedder"})
                 if name == "keyword"
@@ -96,8 +99,16 @@ def registry():
         )
     for fmt in ("plain", "toon"):
         r.register("generate.context_format", fmt, Variant(str))
-    r.register("generate", "direct", Variant(ZeroShot, {"separate_content": bool}))
-    r.register("generate", "zero_shot", Variant(ZeroShot, {"separate_content": bool}))
+    r.register(
+        "generate",
+        "direct",
+        Variant(ZeroShot, {"separate_content": bool}, provides=frozenset({"prefix"})),
+    )
+    r.register(
+        "generate",
+        "zero_shot",
+        Variant(ZeroShot, {"separate_content": bool}, provides=frozenset({"prefix"})),
+    )
     r.register("generate", "grounded", Variant(Grounded))
     r.register("generate", "few_shot", Variant(FewShot))
     r.register("generate", "chain_of_thought", Variant(ChainOfThought))
@@ -118,6 +129,7 @@ def registry():
         "retrieve.retriever",
     }
     for name, implementation in (
+        ("plan", Plan),
         ("adaptive", Adaptive),
         ("corrective", Corrective),
         ("flare", Flare),
@@ -161,6 +173,51 @@ def registry():
             excludes=frozenset(unsupported | {"ingest", "index", "retrieve"}),
         ),
     )
+    for name in ("agentic", "a_rag"):
+        needs = retrieval | {"model:tools"}
+        if name == "a_rag":
+            needs.add("retrieve.retriever:dense_only")
+        r.register(
+            "pipeline",
+            name,
+            Variant(
+                Agent,
+                {"max_steps": int},
+                frozenset({"max_steps"}),
+                requires=frozenset(needs),
+                excludes=frozenset(unsupported | {"retrieve.transforms"}),
+            ),
+        )
+    r.register(
+        "pipeline",
+        "graph",
+        Variant(
+            Baseline, requires=frozenset(retrieval), excludes=frozenset(unsupported)
+        ),
+    )
+    r.register(
+        "pipeline",
+        "tree",
+        Variant(
+            Baseline,
+            {"k": int},
+            frozenset({"k"}),
+            requires=frozenset(common | {"ingest.chunker:sections"}),
+            excludes=frozenset(
+                unsupported
+                | {"index", "retrieve", "ingest.enrichers", "ingest.cleaners"}
+            ),
+        ),
+    )
+    r.register(
+        "pipeline",
+        "cache_approximation",
+        Variant(
+            CacheApproximation,
+            requires=frozenset(common | {"generate:prefix"}),
+            excludes=frozenset(unsupported | {"ingest", "index", "retrieve"}),
+        ),
+    )
     return r
 
 
@@ -174,7 +231,21 @@ def _prepare(config, dataset, client, embedder, indexing_steps):
     r = registry()
     recipe = config["pipeline"].copy()
     pipeline_type = r.lookup("pipeline", recipe.pop("name")).implementation
-    if "retrieve" in config:
+    name = config["pipeline"]["name"]
+    if name == "tree":
+        originals = documents = {d.id: d for d in dataset.load()}
+        chunker = r.lookup(
+            "ingest.chunker", config["ingest"]["chunker"]["name"]
+        ).implementation()
+        chunks = [c for d in documents.values() for c in chunker.chunk(d)]
+        retriever = Tree(RecordingClient(client, "generate", steps), documents, chunks)
+        k = recipe.pop("k")
+    elif name == "cache_approximation":
+        recipe["prefix_hits"] = [
+            Scored(Chunk(d.id, Span(d.id, 0, len(d.text)), d.text, ()), 1, "prefix")
+            for d in dataset.load()
+        ]
+    elif "retrieve" in config:
 
         def component(slot, block):
             params = block.copy()
@@ -252,7 +323,7 @@ def _prepare(config, dataset, client, embedder, indexing_steps):
                     dense=True,
                     chunk_revision=chunk_revision,
                 )
-        if mode in ("keyword", "hybrid"):
+        if mode in ("keyword", "hybrid") or name == "a_rag":
             keyword = KeywordIndex(metric if mode == "keyword" else bm25)
             cached_build(
                 keyword,
@@ -262,6 +333,8 @@ def _prepare(config, dataset, client, embedder, indexing_steps):
                 dense=False,
                 chunk_revision=chunk_revision,
             )
+        if name == "a_rag":
+            recipe["keyword"] = VectorRetriever(keyword)
         factory = r.lookup("retrieve.retriever", mode).implementation
         if mode == "hybrid":
             retriever = factory(vector, keyword, fusion)
@@ -279,6 +352,10 @@ def _prepare(config, dataset, client, embedder, indexing_steps):
     generation = config["generate"].copy()
     if fmt := generation.get("context_format"):
         generation["context_format"] = fmt["name"]
+    if name == "graph":
+        retriever = Graph(retriever, chunks)
+    if name == "cache_approximation":
+        generation["separate_content"] = True
     generator = r.lookup("generate", generation.pop("name")).implementation
     pipeline = pipeline_type(
         client,
