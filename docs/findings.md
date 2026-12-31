@@ -465,3 +465,104 @@ A separate Flash beta probe continued a supplied sentence prefix with
 Paris and returned three token log probabilities in the same reply.
 This confirms joint API support on one request. The FLARE row uses
 explicit search requests. It does not test a confidence threshold.
+
+## 2026-12-31 UTC | Topic boundaries, context format and citations
+
+At `2c41a09`, each comparison paired the same 50 small dev questions per
+dataset. Intervals are 95% percentile limits on mean changes from the row's
+control, resampling question pairs 10,000 times with NumPy default_rng(0).
+One pass cannot estimate model or index rebuild variability. Questions can
+share documents, and intervals do not adjust for multiple comparisons.
+
+### Topic chunkers
+
+Search used flat BGE small English v1.5 cosine and the original uncleaned
+documents. Docs used all ten pages. For a HotpotQA pilot, take the union
+of documents in the stored baseline top five across the 50 questions
+(242 documents), then rechunk and search that same pool for every method.
+Gold spans outside it still count as misses. Selection favours fixed windows
+and removes distractors, so these scores cannot estimate full-index recall.
+
+Fixed used 800 characters and 120 overlap. The topic methods capped chunks
+at 800 without overlap. Semantic cut below 0.5 adjacent BGE cosine.
+Agentic asked DeepSeek Flash for unit boundaries (thinking off, temperature
+zero, 2,048 output tokens). Adaptive used one fixed chunk through 800
+characters and replayed the agentic decisions above that length. All docs
+pages and only ten HotpotQA documents took the long path. Adaptive cost
+is the subset of calls it would need, counted once in the run.
+
+Recall counts covered nonspace gold characters. The token cutoff takes
+the longest ranked prefix fitting 1,000 BGE passage tokens without special
+tokens, stopping before overflow.
+
+| Dataset | Chunker | Recall at five | Change CI | Recall at 1,000 tokens | Change CI | Model calls | Index cost vs agentic |
+| --- | --- | ---: | --- | ---: | --- | ---: | ---: |
+| Docs | Fixed | 0.8450 | ref | 0.8351 | ref | 0 | 0 |
+| Docs | Semantic | 0.7986 | [-0.157, +0.062] | 0.8422 | [-0.106, +0.126] | 0 | 0 |
+| Docs | Agentic | 0.6433 | [-0.324, -0.081] | 0.7649 | [-0.177, +0.038] | 10 | 1.000 |
+| Docs | Adaptive | 0.6433 | [-0.324, -0.081] | 0.7649 | [-0.177, +0.038] | 10 | 1.000 |
+| HotpotQA | Fixed | 0.8437 | ref | 0.8448 | ref | 0 | 0 |
+| HotpotQA | Semantic | 0.7975 | [-0.086, -0.014] | 0.8274 | [-0.04322, -0.00005] | 0 | 0 |
+| HotpotQA | Agentic | 0.8120 | [-0.062, -0.008] | 0.8391 | [-0.017, 0] | 218 | 1.000 |
+| HotpotQA | Adaptive | 0.8337 | [-0.033, +0.003] | 0.8448 | [0, 0] | 10 | 0.074 |
+
+At five hits, agentic lost 0.202 recall on docs. The gap narrowed to
+0.070 at equal tokens and the interval included zero. Adaptive avoided
+208 calls on the HotpotQA pool and matched fixed recall at equal tokens.
+The overlap change also affects recall. Costs exclude local embedding and
+search. Fixed and semantic have zero model cost, so indexing ratios use
+agentic as the reference within each dataset.
+
+### Context format and citation checks
+
+Replay the same five full-index passages per question from `4057137`.
+Generate fresh zero-shot answers with plain JSON or TOON, or use the
+grounded generator with JSON source IDs. It checks cited evidence together
+and each citation separately, abstaining on failed checks. Confidence is
+the evidence score and can stay high after a citation fails. It has no
+probability calibration. DeepSeek Flash used temperature zero, thinking
+off and 256 output tokens. Each dataset and method had its own cache ID.
+
+Correctness is judged on docs and token F1 on HotpotQA. The v2 judge
+scored groundedness against all five passages, including on abstentions.
+The same model answered and graded, so these scores need human checks.
+
+| Dataset | Method | Correctness | Change CI | Groundedness | Change CI | Exact match |
+| --- | --- | ---: | --- | ---: | --- | ---: |
+| Docs | JSON | 0.9720 | ref | 0.966 | ref | 0.06 |
+| Docs | TOON | 0.9740 | [0, +0.006] | 0.966 | [-0.010, +0.008] | 0.08 |
+| Docs | Grounded | 0.8900 | [-0.162, -0.020] | 0.978 | [-0.046, +0.072] | 0.14 |
+| HotpotQA | JSON | 0.3828 | ref | 0.884 | ref | 0.22 |
+| HotpotQA | TOON | 0.3460 | [-0.088, +0.004] | 0.870 | [-0.060, +0.024] | 0.18 |
+| HotpotQA | Grounded | 0.2628 | [-0.230, -0.015] | 0.968 | [+0.008, +0.162] | 0.20 |
+
+Generation cost includes citation checks and excludes evaluation. Each
+ratio divides mean peak cost per question by the JSON mean on the same
+dataset. The paired bootstrap recomputes both means in each draw.
+
+| Dataset | Method | Cost ratio | 95% CI | Cached input | Saving vs uncached generation |
+| --- | --- | ---: | --- | ---: | ---: |
+| Docs | JSON | 1.000 | ref | 0% | 0% |
+| Docs | TOON | 0.997 | [0.989, 1.005] | 0% | 0% |
+| Docs | Grounded | 1.962 | [1.879, 2.045] | 0% | 0% |
+| HotpotQA | JSON | 1.000 | ref | 0% | 0% |
+| HotpotQA | TOON | 1.004 | [0.991, 1.018] | 0% | 0% |
+| HotpotQA | Grounded | 2.261 | [2.102, 2.421] | 9.01% | 7.57% |
+
+Both TOON intervals include parity. Cache savings reprice reported hits
+as misses while keeping output unchanged. Evaluation shared each method's
+cache ID, so request order and repeated prefixes may affect these shares.
+
+Grounded returned citations on 46 docs and 26 HotpotQA answers and
+abstained on the rest. HotpotQA groundedness rose 0.084 while F1 fell
+0.120. With 24 abstentions, a higher score alone cannot establish fewer
+unsupported claims among substantive answers.
+
+### Query transformation coverage
+
+The earlier retrieval comparison covers rewrite and expansion on both
+sets. Hypothetical questions cover five queries per dataset in a restricted
+pool. HyDE has 23 paired docs observations and no HotpotQA observations.
+The observed docs gain at five hits reverses at equal tokens. The remaining
+77 queries were left unattempted in this comparison, so a full paired
+estimate is unavailable.
