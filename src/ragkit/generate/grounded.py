@@ -22,7 +22,15 @@ class Grounded(ZeroShot):
             "additionalProperties": False,
         }
         reply = self.client.complete(
-            messages("grounded", query, [], sources=sources), [], schema
+            messages(
+                "grounded",
+                query,
+                [],
+                sources=sources,
+                context_format=self.context_format,
+            ),
+            [],
+            schema,
         )
         if reply.tool_calls or reply.finish_reason not in (None, "stop"):
             return abstain

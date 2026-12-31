@@ -53,6 +53,13 @@ def compare(paths):
         rows.append(row)
     for field in first["totals"]:
         rows.append([field, *[f"{r['totals'][field]:.8g}" for r in runs]])
+    for field in ("cache_hit_share", "cache_saving_usd"):
+        rows.append(
+            [
+                field,
+                *[f"{r['cache'][field]:.8g}" if "cache" in r else "n/a" for r in runs],
+            ]
+        )
     rows.append(["indexing_seconds", *[f"{r['indexing_seconds']:.3f}" for r in runs]])
     return "\n".join("| " + " | ".join(row) + " |" for row in rows)
 

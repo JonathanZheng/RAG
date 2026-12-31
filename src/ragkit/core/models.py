@@ -24,6 +24,15 @@ _SCALE = 1_000_000_000
 _CONTEXT = 1 << 20
 
 
+def cache_report(usage: Usage):
+    return {
+        "cache_hit_share": usage.cached_tokens / usage.input_tokens
+        if usage.input_tokens
+        else 0.0,
+        "cache_saving_usd": usage.cached_tokens * (_MISS - _HIT) / _SCALE,
+    }
+
+
 def _peak(time: datetime) -> bool:
     return (
         time.weekday() < 5
