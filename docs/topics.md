@@ -20,7 +20,7 @@ overlap. They split long units as needed and preserve the original spans.
 - `adaptive` uses fixed chunking for documents that fit and agentic otherwise.
 
 The default `plain` keeps JSON. `toon` uses Token Oriented Object Notation
-for answer prompts, with quoted strings, counted passage arrays and a table
+for answer prompts, with minimally quoted strings, counted passage arrays and a table
 of source IDs and text for grounded answers.
 
 The run's `cache` object and comparison report show cached input tokens divided

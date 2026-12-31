@@ -1,15 +1,30 @@
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
 from ragkit.core.types import Answer
+
+# TOON sections 7.1 and 7.2, with comma as the document delimiter.
+_ESCAPES = {i: f"\\u{i:04x}" for i in range(32)}
+_ESCAPES.update(
+    str.maketrans({"\\": r"\\", '"': r"\"", "\n": r"\n", "\r": r"\r", "\t": r"\t"})
+)
 
 
 def toon(content):
     """TOON subset for generation strings, passage arrays and source records."""
 
     def quote(value):
-        return json.dumps(value, ensure_ascii=False)
+        if (
+            value in ("", "true", "false", "null")
+            or value.startswith((" ", "-", "#"))
+            or value.endswith(" ")
+            or re.fullmatch(r"[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", value)
+            or re.search(r'[\x00-\x1f:,"\\\[\]{}]', value)
+        ):
+            return '"' + value.translate(_ESCAPES) + '"'
+        return value
 
     lines = []
     for key, value in content.items():
