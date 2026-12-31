@@ -50,6 +50,9 @@ class RequestQueue:
                 if self.failures >= 3:
                     self.blocked_until = monotonic() + self.cooldown
                 raise
+            except Exception:
+                self.failures = 0
+                raise
             self.failures = 0
             return result
         finally:

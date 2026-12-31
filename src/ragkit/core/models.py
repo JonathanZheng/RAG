@@ -5,7 +5,7 @@ import os
 from dataclasses import fields, replace
 from datetime import UTC, datetime
 from decimal import Decimal
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
 from itertools import repeat
 from threading import Lock
 from time import monotonic
@@ -77,6 +77,7 @@ class SpendingLimit:
 
 def _post(path: str, body: str) -> dict:
     status = None
+    transport_failure = False
     try:
         key = os.environ["DEEPSEEK_API_KEY"]
         connection = HTTPSConnection("api.deepseek.com", timeout=60)
@@ -96,13 +97,17 @@ def _post(path: str, body: str) -> dict:
                     return result
         finally:
             connection.close()
+    except (OSError, HTTPException):
+        transport_failure = True
     except Exception:  # noqa: BLE001, S110
         # Discard transport exceptions and provider bodies, including their chains.
         pass
     key = connection = result = response = None
     detail = f" (HTTP {status})" if type(status) is int else ""
     error = (
-        Unavailable if status in (None, 408, 429, 500, 502, 503, 504) else RuntimeError
+        Unavailable
+        if transport_failure or status in (None, 408, 429, 500, 502, 503, 504)
+        else RuntimeError
     )
     raise error("DeepSeek request failed" + detail)
 

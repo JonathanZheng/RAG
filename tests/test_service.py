@@ -91,3 +91,52 @@ def test_queue_serializes_calls():
             release.set()
         active.result()
         assert pending.result() == "second"
+
+
+@pytest.mark.parametrize("headroom, attempts", [(1, 1), (2, 2)])
+def test_body_timeout_reserves_each_attempt(monkeypatch, headroom, attempts):
+    from ragkit.core import models
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline")
+    connection = Mock()
+    response = connection.return_value.getresponse.return_value
+    response.status = 200
+    response.read.side_effect = TimeoutError("private")
+    monkeypatch.setattr(models, "HTTPSConnection", connection)
+    limit = SpendingLimit("0.32" if headroom == 1 else "0.64")
+    client = DeepSeekClient(limit=limit)
+    answers = AnswerCache(client, model_version="a", prompt_version=1)
+    assert answers.answer([]).finish_reason == "unavailable"
+    assert response.read.call_count == attempts
+    assert limit.queue.failures == attempts
+    with pytest.raises(RuntimeError, match="limit"):
+        client.preflight()
+
+
+def test_malformed_body_is_permanent(monkeypatch):
+    from ragkit.core import models
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "offline")
+    connection = Mock()
+    response = connection.return_value.getresponse.return_value
+    response.status = 200
+    response.read.return_value = b"invalid json"
+    monkeypatch.setattr(models, "HTTPSConnection", connection)
+    client = DeepSeekClient(limit=SpendingLimit("2"))
+    with pytest.raises(RuntimeError, match="failed") as caught:
+        client.complete([], [], None)
+    assert not isinstance(caught.value, Unavailable)
+    assert response.read.call_count == 1
+
+
+def test_permanent_error_interrupts_transient_streak():
+    queue = service.RequestQueue(interval=0)
+    busy = Unavailable("busy")
+    call = Mock(side_effect=[busy, RuntimeError("HTTP 400"), busy, busy, busy])
+    for message in ("busy", "HTTP 400", "busy", "busy"):
+        with pytest.raises(RuntimeError, match=message):
+            queue.run(call)
+    assert queue.healthy()
+    with pytest.raises(Unavailable, match="busy"):
+        queue.run(call)
+    assert not queue.healthy()
