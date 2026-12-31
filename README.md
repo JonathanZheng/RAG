@@ -170,3 +170,30 @@ including a separate relevance check when passages exist. Each question
 records the local yes probability under `anyjev_*` and binary agreement
 under `agreement_*` (LLM score 1 means yes). The report averages these
 indicators. Agreement with hand ratings requires a separate measurement.
+
+### Offline response evaluation
+
+Use a complete scored run. The first command reports means over answers with
+a completeness judgment, skipping blocked rows. No model or corpus download
+is needed after installation.
+
+```sh
+uv run python3 -m ragkit.eval.responses runs/<id>/run.json
+uv run python3 -m ragkit.eval.responses runs/<id>/run.json --export runs/ratings.csv
+uv run python3 -m ragkit.eval.responses runs/<id>/run.json --ratings runs/ratings.csv
+```
+
+The report compares saved exact match and judge completeness with RapidFuzz
+normalized Levenshtein similarity on raw strings (the edit distance baseline
+used for a Ragas-style non-LLM comparison). This measures wording, not factual
+accuracy. On lowercased whitespace tokens it also reports sentence BLEU
+(up to four grams limited by answer length, NLTK smoothing method 1),
+ROUGE-L F1 and NLTK METEOR with stemming and no WordNet synonyms.
+Empty answers or references score zero on these three measures.
+
+Export selects up to 25 answers with a fixed seed and hides judge scores.
+Keep the CSV private. Treat all text as data and import columns as text.
+Fill only `complete` with 1 if the answer covers all requested information
+in the reference, allowing equivalent wording, or 0 otherwise. Leave unsure
+rows blank. Import against the same run to see the rated count and fraction
+agreeing with the judge (only a score of 1 counts as yes).
