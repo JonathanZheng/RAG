@@ -206,3 +206,36 @@ def test_local_agreement(tmp_path, monkeypatch):
     state = json.loads(gateway.request.call_args.args[2])["state"]
     assert "reference" not in json.loads(state)
     assert json.loads(state)["passages"] == ["sun"]
+
+
+@pytest.mark.parametrize("stage", ["groundedness", "citation"])
+def test_filtered_verification(tmp_path, monkeypatch, stage):
+    monkeypatch.chdir(tmp_path)
+    config = load_config(CONFIGS / "experiments/grounded.yaml", registry())
+
+    def replies():
+        sources = json.loads(client.calls[0][0][1]["content"])["sources"]
+        draft = {"answer": "private draft", "citations": list(sources)}
+        yield Reply(json.dumps(draft), Usage(output_tokens=2))
+        if stage == "citation":
+            yield Reply('{"groundedness":1}', Usage(output_tokens=3))
+        yield Reply(
+            "filtered payload", Usage(output_tokens=5), finish_reason="content_filter"
+        )
+
+    client = FakeClient(replies())
+    path = execute(config, Dataset(), client, Embedder(), score=True)
+    saved = path.read_text()
+    assert "private draft" not in saved and "filtered payload" not in saved
+    run = json.loads(saved)
+    assert run["complete"]
+    assert run["scores"]["q"] == {"provider_blocked": 1.0}
+    assert run["totals"]["output_tokens"] == (7 if stage == "groundedness" else 10)
+    steps = run["traces"]["q"]["steps"]
+    assert steps[-1]["outputs"]["answer"]["text"] == "Blocked"
+    assert steps[-2]["component"] == "provider_block"
+    assert steps[-2]["outputs"] == {"count": 1}
+    assert not any(s["component"] == "judge" for s in steps)
+    for step in steps:
+        if step["component"] == "generate":
+            assert step["inputs"] == {} and step["outputs"] == {"blocked": True}

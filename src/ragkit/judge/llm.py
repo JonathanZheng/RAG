@@ -12,6 +12,10 @@ RUBRIC = {
 }
 
 
+class JudgeFiltered(ValueError):
+    """The provider filtered a judge response before grading."""
+
+
 class LLMJudge:
     def __init__(self, client):
         self.client = client
@@ -38,7 +42,9 @@ class LLMJudge:
             "additionalProperties": False,
         }
         reply = self.client.complete(messages, [], schema)
-        if reply.tool_calls or reply.finish_reason in ("content_filter", "tool_calls"):
+        if reply.finish_reason == "content_filter":
+            raise JudgeFiltered("Provider filtered judge response")
+        if reply.tool_calls or reply.finish_reason == "tool_calls":
             raise ValueError("Expected an unfiltered judge response without tools")
         scores = json.loads(reply.text)
         if (
