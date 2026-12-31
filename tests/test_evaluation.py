@@ -99,6 +99,13 @@ def test_scoring_and_comparison(tmp_path, monkeypatch):
         ] == (["sun"] if name == "base" else [])
         assert run["totals"]["cost"] == 0.01
         assert run["totals"]["seconds"] >= 3
+        events = (path.parent / "events.jsonl").read_text()
+        assert "sun" not in events.lower()
+        log = [json.loads(line) for line in events.splitlines()]
+        assert log[-1] == {"event": "end", "complete": True}
+        assert log[-2]["component"] == "judge"
+        assert run["question_seconds"]["q"] >= 0
+        assert "| mean question cost | 0.01 |" in compare([path])
         paths.append(path)
     assert "| recall | 1.0000 | n/a |" in compare(paths)
     run["config"]["pipeline"]["name"] = "self_rag"

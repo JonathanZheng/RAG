@@ -106,7 +106,7 @@ SECOND_RUN=$(uv run --locked ragkit configs/no_retrieval.yaml --score --limit-us
 uv run --locked python3 -m ragkit.eval.report "$FIRST_RUN" "$SECOND_RUN"
 ```
 
-The offline report accepts two or more complete runs with matching questions,
+The offline report accepts one or more complete runs with matching questions,
 dataset and model and judge settings. It averages available scores, shows
 unavailable metrics as n/a, and sums tokens, peak and estimated billed USD
 and step seconds (including judging). Indexing time is separate.
@@ -203,3 +203,15 @@ agreeing with the judge (only a score of 1 counts as yes).
 - `graph.yaml` expands top hits by one hop through shared capitalized words, a heuristic for names.
 - `tree.yaml` uses Kubernetes Markdown for a two-level PageIndex approximation. The model selects documents, then sibling sections by heading. A page without headings is a single leaf. If every selected page has one leaf, the document ranking is final.
 - `a_rag.yaml` shows previews from keyword and semantic searches. Compression applies to previews. Only explicit chunk reads supply full passages to the answer.
+
+### Run events and local stores
+
+At save time, `events.jsonl` beside each run lists component usage in trace
+order and completion status. Match a step by question ID and zero-based
+position in `run.json` (null ID for indexing). The report above shows mean
+pipeline wall time before judging and mean question usage including judging,
+excluding indexing, for new runs. Pass one file for a summary or two for A/B.
+Keep scoring enabled for both or neither.
+
+See [local vector search](docs/results/stores.md) for Chroma setup, privacy
+and synthetic latency and recall.
