@@ -11,3 +11,4 @@ Durable facts, one per line. Put details in `memory/` and point to them from her
 - Blocked traces can copy generated searches into transforms, later retrieval steps and answer passages. Redact those copies while keeping first-search metrics and usage.
 - TOON requires lowercase Unicode escapes for backspace and form feed. JSON short escapes for these controls are invalid in TOON.
 - A Plan rewrite can contain generated text before the first retrieval. Check filtering before parsing transform JSON and redact all recorded model replies on a block.
+- A response body can time out after HTTP 200. Keep transport failures distinct from malformed JSON and reset the transient streak on permanent errors.
