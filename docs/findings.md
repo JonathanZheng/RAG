@@ -639,7 +639,7 @@ Neither comparison establishes agreement with people.
 
 Corrective RAG was the only recipe to clear the design's decision rule.
 Its HotpotQA token F1 rose from 0.402 to 0.480. The paired gain of 0.078
-exceeded the baseline run range of 0.022 and the interval excluded zero.
+exceeded the baseline run range of 0.023 and the interval excluded zero.
 Docs showed no reliable loss. The extra grading and query correction
 came at 1.66 times baseline peak cost on HotpotQA. The five-question
 pilot had suggested a decline, illustrating how much the sample mattered.
