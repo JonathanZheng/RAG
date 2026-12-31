@@ -15,6 +15,7 @@ from ragkit.eval.attacks import Attacks
 from ragkit.eval.datasets import register_datasets
 from ragkit.eval.metrics import evaluate
 from ragkit.eval.metrics import retrieval as score_retrieval
+from ragkit.generate.grounded import Grounded
 from ragkit.generate.prompting import (
     ChainOfThought,
     ChainOfVerification,
@@ -28,6 +29,7 @@ from ragkit.index.local import BGE, MiniLM, VectorIndex, cosine, dot, euclidean
 from ragkit.index.rows import cached_build
 from ragkit.ingest.chunkers import register_chunkers
 from ragkit.ingest.cleaners import register_cleaners
+from ragkit.judge.anyjev import AnyJev
 from ragkit.pipelines.baseline import Baseline, RecordingClient
 from ragkit.pipelines.react import ReAct
 from ragkit.retrieve.fusion import RRF, Hybrid, MultiQuery, Transformed
@@ -93,6 +95,7 @@ def registry():
         )
     r.register("generate", "direct", Variant(ZeroShot, {"separate_content": bool}))
     r.register("generate", "zero_shot", Variant(ZeroShot, {"separate_content": bool}))
+    r.register("generate", "grounded", Variant(Grounded))
     r.register("generate", "few_shot", Variant(FewShot))
     r.register("generate", "chain_of_thought", Variant(ChainOfThought))
     r.register("generate", "chain_of_verification", Variant(ChainOfVerification))
@@ -245,15 +248,22 @@ def _prepare(config, dataset, client, embedder, indexing_steps):
     return pipeline, originals, documents, chunks
 
 
-def execute(config, dataset, client, embedder=None, *, score=False):
+def execute(config, dataset, client, embedder=None, *, score=False, anyjev=None):
     indexing_steps = []
     start = perf_counter()
     indexing = None
     traces = {}
     scores = {}
     safety = isinstance(dataset, Attacks)
+    comparison = AnyJev() if anyjev else None
+    score = score or bool(anyjev)
     if score and not safety:
         config = dict(config, eval={"judge": "llm/v2"})
+        if anyjev:
+            config["eval"]["comparison"] = {
+                "gateway": "http://127.0.0.1:8100/v1/decide",
+                "declared_setup": anyjev,
+            }
     complete = False
     try:
         pipeline, originals, documents, chunks = _prepare(
@@ -296,7 +306,7 @@ def execute(config, dataset, client, embedder=None, *, score=False):
                 judge = RecordingClient(client, "judge")
                 try:
                     scores[question.id] = metrics | evaluate(
-                        question, answer, passages, judge
+                        question, answer, passages, judge, comparison
                     )
                 finally:
                     traces[question.id] = Trace((*trace.steps, *judge.steps))
@@ -356,6 +366,13 @@ def main():
     parser.add_argument("config", type=Path)
     parser.add_argument("--limit-usd", required=True)
     parser.add_argument("--score", action="store_true")
+    parser.add_argument(
+        "--anyjev",
+        nargs="?",
+        const="unknown",
+        metavar="SETUP",
+        help="Compare with local AnyJev. Declare the model revision and gateway settings.",
+    )
     args = parser.parse_args()
     r = registry()
     config = load_config(args.config, r)
@@ -368,4 +385,4 @@ def main():
         client.preflight()
     dataset = config["dataset"].copy()
     source = r.lookup("dataset", dataset.pop("name")).implementation(**dataset)
-    print(execute(config, source, client, score=args.score))
+    print(execute(config, source, client, score=args.score, anyjev=args.anyjev))

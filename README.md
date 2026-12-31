@@ -128,3 +128,45 @@ The trace contract for [baseline scores](docs/results/baseline.md) is as follows
   both datasets' completeness against the reference. With passages it also
   grades support for claims (groundedness) and use of relevant evidence
   (utilisation). Each score ranges from zero to one.
+
+### Grounding and judge agreement
+
+Use `configs/experiments/grounded.yaml` to require retrieved chunk IDs.
+The generator abstains on missing or unknown citations or when the LLM
+does not fully support the draft from the cited passages alone. Confidence
+is the draft's grounding score (zero without valid citations), not a
+calibrated probability. Compare against `configs/base.yaml` with `--score`
+on both runs and check correctness alongside groundedness.
+
+Each cited passage must also support a claim independently. Display only
+the validated `cited_chunk_ids` as references. Common inline citation
+markers cause abstention. Confidence can still be 1 on an abstention
+when the pooled evidence supports the draft but a citation is irrelevant.
+
+#### Local AnyJev setup
+
+In a fresh Python 3.12 environment with vLLM support, use a new empty
+model directory. This allowlist excludes repository code and pickle
+weights. Leave remote code disabled (the default for both loaders).
+Run the two servers in separate shells with the same working directory
+and environment after downloading the pinned snapshot.
+
+```sh
+python3 -m pip install 'anyjev[client]==0.3.0' 'vllm==0.29.0'
+hf download morriszjm/Tacit-1.7B --revision 1cb46fff0ffeefc4965455185074be5c62adccf7 \
+  --local-dir ./tacit --include model.safetensors config.json generation_config.json \
+  tokenizer.json tokenizer_config.json merges.txt vocab.json chat_template.jinja
+
+HF_HUB_OFFLINE=1 vllm serve ./tacit --host 127.0.0.1 --port 8000 --load-format safetensors
+HF_HUB_OFFLINE=1 python3 -m anyjev.serve --model ./tacit --host 127.0.0.1 --port 8100 \
+  --upstream http://127.0.0.1:8000/v1
+```
+
+Append `--anyjev=Tacit-1.7B@1cb46fff0ffeefc4965455185074be5c62adccf7/anyjev-0.3.0/vllm-0.29.0/defaults/adaptive-off`
+to both runs. Update the declaration for any setup changes. The gateway
+does not attest to its setup. Bare `--anyjev` records unknown, so avoid
+comparing such runs. The usual model still generates and grades answers,
+including a separate relevance check when passages exist. Each question
+records the local yes probability under `anyjev_*` and binary agreement
+under `agreement_*` (LLM score 1 means yes). The report averages these
+indicators. Agreement with hand ratings requires a separate measurement.

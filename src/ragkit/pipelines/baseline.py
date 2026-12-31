@@ -5,6 +5,7 @@ from ragkit.core.interfaces import ModelClient, Retriever
 from ragkit.core.models import SchemaRetryError
 from ragkit.core.types import Answer, Query, Step, Trace, Usage
 from ragkit.generate.prompting import ZeroShot
+from ragkit.judge.llm import JudgeFiltered
 
 
 class RecordingClient:
@@ -97,7 +98,11 @@ class Baseline:
         if not self.allowed(query.text, "input"):
             return Answer("Blocked"), Trace(tuple(steps))
         ranked = self.retrieve(query, steps)
-        answer = self.generator.generate(query, ranked)
+        try:
+            answer = self.generator.generate(query, ranked)
+        except JudgeFiltered:
+            # The recorder captured the filtered verification call and its usage.
+            answer = Answer("Blocked")
         provider_blocks = sum(
             step.component == "generate"
             and step.outputs["reply"].finish_reason == "content_filter"

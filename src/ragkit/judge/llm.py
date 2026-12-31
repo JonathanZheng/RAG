@@ -3,11 +3,17 @@ import json
 from ragkit.core.types import Verdict
 
 RUBRIC = {
+    "citation": "This passage provides evidence for at least one factual claim in the answer. Topic overlap alone does not count.",
+    "relevance": "The passages contain evidence relevant to the question.",
     "correctness": "The answer agrees with the reference without factual errors.",
     "completeness": "The answer covers all requested information in the reference.",
     "groundedness": "All factual claims in the answer follow from the passages.",
     "utilisation": "The answer uses the relevant evidence available in the passages. Score zero if none is relevant.",
 }
+
+
+class JudgeFiltered(ValueError):
+    """The provider filtered a judge response before grading."""
 
 
 class LLMJudge:
@@ -36,7 +42,9 @@ class LLMJudge:
             "additionalProperties": False,
         }
         reply = self.client.complete(messages, [], schema)
-        if reply.tool_calls or reply.finish_reason in ("content_filter", "tool_calls"):
+        if reply.finish_reason == "content_filter":
+            raise JudgeFiltered("Provider filtered judge response")
+        if reply.tool_calls or reply.finish_reason == "tool_calls":
             raise ValueError("Expected an unfiltered judge response without tools")
         scores = json.loads(reply.text)
         if (
