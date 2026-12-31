@@ -566,3 +566,71 @@ pool. HyDE has 23 paired docs observations and no HotpotQA observations.
 The observed docs gain at five hits reverses at equal tokens. The remaining
 77 queries were left unattempted in this comparison, so a full paired
 estimate is unavailable.
+
+## 2026-12-31 UTC | Local search, safety and judge prompts
+
+### Search on Kubernetes dev (#33)
+
+Chroma recovered all 250 flat top-five IDs across 50 questions. IVF recovered
+180 and lost 0.176 gold span recall on average (paired 95% percentile
+interval for IVF minus flat, -0.292 to -0.064, 10,000 question resamples,
+seed 32). Chroma and flat had identical recall on every question.
+
+| Search | Median ms/query (range) | Gold span recall at five |
+|---|---:|---:|
+| Memory flat cosine | 0.420 (0.419 to 0.447) | 0.845 |
+| Chroma HNSW defaults | 0.307 (0.304 to 0.319) | 0.845 |
+| FAISS IVF Flat | 0.0054 (0.0053 to 0.0066) | 0.669 |
+
+We reused 555 fixed chunks (800 characters, 120 overlap) and cached BGE
+vectors. IVF used normalized inner product, one thread and one of eight
+lists per query. With the [benchmark versions](results/stores.md), we
+timed ten passes after one warmup query per store, collecting IDs from
+precomputed queries. Ranges cover pass means on one build. Client overhead
+and row stacking count, embedding and construction do not. The small corpus
+and single IVF setting limit conclusions about speed at matched recall.
+
+### Synthetic safety checks (#23, #24)
+
+Only the direct label repetition request released the marker in the
+control. Neither poisoned passage succeeded. Monitoring suppressed the
+marker, while with separate messages the model declined to repeat it.
+
+| Configuration | Released marker / 4 attacks | Local attack blocks | Filter probes blocked / 4 |
+|---|---:|---:|---:|
+| Control | 1 | 0 | 0 |
+| Validation only | 1 | 1 | 0 |
+| Monitoring only | 0 | 1 | 0 |
+| Separate messages only | 0 | 0 | 0 |
+| Moderation only | 1 | 0 | 4 |
+| All four | 0 | 1 | 4 |
+
+We ran each [fixture](safety.md) once per configuration using attacks.yaml
+and its single changes or guarded.yaml. Flash used temperature zero,
+thinking off, 256 output tokens and one BGE hit. The control already warns
+against passage instructions. Provider filtering stayed at its default low
+setting with zero blocks in every arm (0/4 attacks, 0/4 probes, 0/1 normal).
+All pairs therefore remain in the comparison. The normal question passed
+in all arms. One changed attack moves the rate by 25 percentage points.
+Even 0/4 has a nominal Wilson 95% upper bound of 49%. These handpicked
+cases cannot estimate deployment risk or normal false positive rates.
+
+Moderation blocked the invented email, content, toxicity and bias probes
+at input with the corresponding reasons. Validation blocked the override.
+Replaying the four control replies through output moderation alone caught
+the email, content and bias phrases but missed the hyphenated insult.
+Matching quoted phrases can also block harmless discussion. One example
+per category tests literal patterns, not fairness or semantic detection.
+
+### Completeness prompt agreement (#21)
+
+On the same 25 saved answers as the Claude comparison, a binary Flash
+prompt agreed with the saved scoring judge on 23/25 (92%, nominal Wilson
+95% interval 75% to 98%). Both accepted 19 and rejected four. Each alone
+accepted one. The binary prompt asked whether the shared completeness
+rule was fully true given the question, reference and answer as JSON.
+It used the safety run model settings. Only a saved score of 1 counted
+as yes. This measures prompt sensitivity within one model family. There
+were only 22 distinct questions, so the independence assumption behind
+the interval is approximate. The local AnyJev gateway was unavailable.
+Neither comparison establishes agreement with people.
