@@ -654,3 +654,82 @@ as yes. This measures prompt sensitivity within one model family. There
 were only 22 distinct questions, so the independence assumption behind
 the interval is approximate. The local AnyJev gateway was unavailable.
 Neither comparison establishes agreement with people.
+
+## 2026-12-31 UTC | Repeated architecture comparisons
+
+Corrective RAG was the only recipe to clear the design's decision rule.
+Its HotpotQA token F1 rose from 0.402 to 0.480. The paired gain of 0.078
+exceeded the baseline run range of 0.023 and the interval excluded zero.
+Docs showed no reliable loss. The extra grading and query correction
+came at 1.66 times baseline peak cost on HotpotQA. The five-question
+pilot had suggested a decline, illustrating how much the sample mattered.
+
+We ran the pilot recipes on all 50 small dev questions per dataset with
+the full small corpora. Each row has three scores per question (150 total).
+At `8a9beab`, source and configs matched the pilot. Round one retained
+the pilot's first five scores and added the other 45. Round two reused
+the saved 50-question direct baseline from the rating runs on each set,
+excluding its separate evidence judge call from cost. All other scores
+came from fresh calls. New runs used separate provider cache namespaces
+per recipe, dataset and repeat. Pilot calls shared one per dataset.
+
+We kept Flash at temperature zero, thinking off, 256 output tokens and
+the configured step limits. The llm/v2 reference judge graded completeness
+and, on docs, correctness. HotpotQA correctness is token F1. Exact match
+uses normalized tokens. Relative peak cost sums recorded model usage
+including judging and replayed usage, divided by the matching baseline
+total. Cache state and run order can affect these ratios.
+
+We averaged repeats within question and subtracted the paired baseline.
+Intervals are the 2.5th and 97.5th percentiles of 10,000 bootstrap means
+over 50 question pairs sampled with replacement (NumPy default_rng, seed
+0, same draws per row in sorted question ID order). Run means show
+correctness before averaging. Differences use unrounded scores.
+
+### HotpotQA
+
+| Recipe | Correctness | Difference [95% interval] | Run means | Exact match | Relative peak cost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| base | 0.402 | +0.000 [+0.000, +0.000] | 0.417, 0.395, 0.395 | 0.247 | 1.00x |
+| advanced | 0.392 | -0.011 [-0.053, +0.026] | 0.392, 0.375, 0.408 | 0.240 | 1.25x |
+| corrective | 0.480 | +0.078 [+0.018, +0.143] | 0.487, 0.474, 0.481 | 0.313 | 1.66x |
+| graph | 0.374 | -0.028 [-0.095, +0.041] | 0.376, 0.373, 0.373 | 0.227 | 1.03x |
+| adaptive | 0.396 | -0.006 [-0.037, +0.018] | 0.409, 0.388, 0.391 | 0.247 | 1.72x |
+| self_rag | 0.416 | +0.013 [-0.020, +0.053] | 0.421, 0.387, 0.439 | 0.273 | 2.89x |
+| flare | 0.405 | +0.003 [-0.059, +0.069] | 0.385, 0.411, 0.419 | 0.260 | 2.39x |
+| plan | 0.392 | -0.010 [-0.085, +0.068] | 0.381, 0.421, 0.375 | 0.253 | 1.79x |
+| a_rag | 0.436 | +0.033 [-0.065, +0.127] | 0.435, 0.438, 0.434 | 0.247 | 2.40x |
+| agentic | 0.418 | +0.016 [-0.050, +0.082] | 0.439, 0.425, 0.390 | 0.233 | 3.64x |
+
+### Kubernetes docs
+
+| Recipe | Correctness | Difference [95% interval] | Run means | Exact match | Relative peak cost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| base | 0.975 | +0.000 [+0.000, +0.000] | 0.976, 0.974, 0.974 | 0.087 | 1.00x |
+| advanced | 0.981 | +0.006 [-0.010, +0.029] | 0.986, 0.982, 0.974 | 0.087 | 1.10x |
+| corrective | 0.987 | +0.012 [-0.017, +0.049] | 1.000, 0.970, 0.990 | 0.107 | 1.46x |
+| graph | 0.975 | +0.001 [+0.000, +0.002] | 0.974, 0.976, 0.976 | 0.060 | 0.98x |
+| tree | 0.891 | -0.083 [-0.160, -0.020] | 0.872, 0.896, 0.906 | 0.040 | 2.19x |
+| adaptive | 0.974 | -0.001 [-0.002, +0.000] | 0.972, 0.978, 0.972 | 0.080 | 1.02x |
+| self_rag | 0.975 | 0.000 [0.000, +0.000] | 0.976, 0.976, 0.972 | 0.067 | 2.73x |
+| flare | 0.984 | +0.009 [+0.000, +0.028] | 0.990, 0.990, 0.972 | 0.060 | 2.30x |
+| plan | 0.987 | +0.012 [-0.010, +0.046] | 0.990, 0.990, 0.980 | 0.067 | 1.61x |
+| a_rag | 0.946 | -0.029 [-0.087, +0.019] | 0.946, 0.950, 0.942 | 0.080 | 1.62x |
+| agentic | 0.984 | +0.009 [+0.000, +0.028] | 0.990, 0.972, 0.990 | 0.053 | 2.99x |
+| cache_approximation | 1.000 | +0.025 [+0.000, +0.066] | 1.000, 1.000, 1.000 | 0.027 | 3.45x |
+
+Tree lost ground on docs. The fixed prefix earned full judge credit
+but used 74 times the baseline input despite 97% cached input. Its
+interval reaches zero. Neither recipe has a deciding HotpotQA result.
+Tree uses the docs outline and the fixed prefix targets a corpus that
+fits in one prompt. Graph ran on both sets. FLARE used explicit search
+requests throughout.
+
+All 3,300 scores were available. Nine new replies hit the output cap
+(six Agentic, one Self RAG and one Plan on docs, one A-RAG on HotpotQA).
+We kept those questions. Client accounting retained one unresolved
+request reservation. Cost ratios cover recorded replies only.
+Intervals describe question variation on these dev subsets and have no
+multiple-comparison adjustment. Three repeats give limited information
+about model variability. The same model answered and judged docs near
+the top of the scale. No test split was used.
