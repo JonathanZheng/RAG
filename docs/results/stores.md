@@ -1,6 +1,7 @@
 # Local vector search
 
-Set `index.store` to `{name: chroma}` with cosine similarity and add
+Set `index.store` to `{name: chroma}` with cosine similarity. Hierarchical retrieval requires
+the memory store for both heading and section searches. Add
 `--with chromadb==1.5.9` to the usual `uv run` command. The adapter rebuilds
 an ephemeral HNSW collection from the cached rows on load or after edits.
 Only row numbers and embeddings enter Chroma. Telemetry is disabled.

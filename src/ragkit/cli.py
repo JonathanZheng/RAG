@@ -54,7 +54,9 @@ def registry():
     register_stages(r)
     r.register("index.embedder", "bge_small_en_v1_5", Variant(BGE))
     r.register("index.embedder", "minilm_l6_v2", Variant(MiniLM))
-    r.register("index.store", "memory", Variant(VectorIndex))
+    r.register(
+        "index.store", "memory", Variant(VectorIndex, provides=frozenset({"memory"}))
+    )
     r.register(
         "index.store",
         "chroma",
@@ -82,7 +84,7 @@ def registry():
         params = {"k": int}
         needs = set() if name == "keyword" else {"index.embedder"}
         if name == "hierarchical":
-            needs.add("ingest.chunker:sections")
+            needs.update({"ingest.chunker:sections", "index.store:memory"})
             params["n"] = int
         if name == "small_to_big":
             needs.add("ingest.chunker:parents")

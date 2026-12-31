@@ -151,3 +151,16 @@ def test_partial_run(tmp_path, monkeypatch, count, rewrite):
         assert [s["component"] for s in run["traces"]["q"]["steps"]] == (
             ["rewrite", "retrieve"] if rewrite else ["retrieve"]
         )
+
+
+def test_hierarchical_requires_memory_store(tmp_path):
+    settings = """
+ingest: {chunker: {name: document}}
+retrieve: {retriever: {name: hierarchical, k: 1, n: 1}}
+"""
+    recipe(tmp_path, settings)
+    with pytest.raises(
+        ConfigError,
+        match="hierarchical requires index.store:memory.*index.store=chroma",
+    ):
+        recipe(tmp_path, settings + "index: {store: {name: chroma}}")
