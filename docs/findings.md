@@ -281,7 +281,7 @@ the earlier calls. Local embedding and ranking are excluded.
 | HotpotQA | Expansion | 50 | 6686 | 2182 | 0 | 0.004624 | 0.002312 | 27.02 |
 | HotpotQA | Rewrite | 50 | 5409 | 1003 | 0 | 0.002826 | 0.001413 | 21.7 |
 
-HyDE is incomplete. The first pass hit a JSON validation failure after
+The initial HyDE run was incomplete. The first pass hit a JSON validation failure after
 two attempts. A retry raised the generation ceiling from 256 to 768 tokens
 for missing passages, then stopped at a concurrent call reservation check.
 The table counts 23 successful docs replies (21 original and two retries),
@@ -289,7 +289,7 @@ excluding the failed pair. On those same
 23 questions, recall changed from 0.8780 to 0.9008 at five and from
 0.8780 to 0.8573 at 1,000 tokens. This convenience sample excludes failed
 or unattempted questions. See [query transformation coverage](#query-transformation-coverage)
-for the HotpotQA retry.
+for the full comparison on both datasets.
 
 For retrieval variants, the earlier screening rule triggered five-hit
 answer checks only for docs diversity, docs small to big and HotpotQA
@@ -561,31 +561,38 @@ unsupported claims among substantive answers.
 
 ### Query transformation coverage
 
-The earlier retrieval comparison covers rewrite and expansion on both
-sets. Hypothetical questions cover five queries per dataset in a restricted
-pool. The original 23 paired docs observations show higher recall at five
-hits and lower recall at equal tokens. Only aggregate results were available
-for those observations. Without their IDs, the remaining 27 docs questions
-could not be distinguished from completed questions. This retry included
-zero docs questions, so there is no full docs estimate or paired interval.
+HyDE improved five-hit recall most on HotpotQA. Its gain shrank at
+1,000 passage tokens, where both datasets' intervals include zero.
+Neither docs interval rules out a loss.
 
-For each of the 50 HotpotQA dev questions, DeepSeek Flash generated a
-short hypothetical document (temperature zero, thinking off, up to
-768 output tokens). We embedded each document as a BGE passage and
-searched the same cosine index as the original query. Replaying the original queries reproduced
-both baseline means. The intervals below resample paired recall changes
-10,000 times with seed 0 and report the 2.5th and 97.5th percentiles.
+| Dataset | Cutoff | Baseline recall | HyDE recall | Paired change (95% CI) |
+| --- | --- | ---: | ---: | ---: |
+| Docs | Five hits | 0.8450 | 0.8755 | +0.0305 [-0.0317, +0.1029] |
+| Docs | 1,000 BGE tokens | 0.8351 | 0.8555 | +0.0204 [-0.0275, +0.0770] |
+| HotpotQA | Five hits | 0.8437 | 0.9395 | +0.0958 [+0.0040, +0.1934] |
+| HotpotQA | 1,000 BGE tokens | 0.9341 | 0.9446 | +0.0105 [-0.0618, +0.0857] |
 
-| HotpotQA cutoff | Baseline recall | HyDE recall | Change (95% CI) |
-| --- | ---: | ---: | ---: |
-| Five hits | 0.8437 | 0.9395 | +0.0958 [+0.0040, +0.1934] |
-| 1,000 BGE tokens | 0.9341 | 0.9446 | +0.0105 [-0.0618, +0.0857] |
+We generated fresh passages for all 50 Kubernetes docs dev questions
+because the earlier 23 results survived only as totals. We excluded
+those totals and replayed the 50 saved HotpotQA dev replies. Each
+question had one DeepSeek Flash passage (temperature zero, thinking
+off, up to 768 output tokens). Peak generation cost relative to the
+earlier 50-query rewrite run was 4.44 times on docs and 2.32 times on
+HotpotQA, counting the saved generations once.
 
-The five-hit gain shrinks when both rankings can use 1,000 passage tokens.
-At that cutoff the interval includes losses and gains. These exploratory
-intervals capture question sampling only, with one generation per question
-and no adjustment for multiple comparisons. Answer quality was not tested
-in this retry.
+We embedded each hypothetical document as a BGE passage and searched
+the same cosine index as the original query (800-character windows,
+120 overlap). Original queries reproduced all four baseline means.
+Recall measures the fraction of non-whitespace gold characters covered
+by the first five hits or the longest prefix fitting 1,000 BGE tokens
+without special tokens.
+
+Intervals use the 2.5th and 97.5th percentiles of 10,000 bootstrap
+resamples of paired question differences per dataset (seed 0). They
+capture question sampling only, with no adjustment for multiple
+comparisons. We did not test answer quality. The earlier rewrite and
+expansion comparisons cover both dev samples. Hypothetical questions
+remain a restricted pilot of five queries per dataset.
 
 ## 2026-12-31 UTC | Local search, safety and judge prompts
 
