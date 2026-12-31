@@ -7,20 +7,24 @@ from statistics import mean
 
 
 def compare(paths):
-    if len(paths) < 2:
-        raise ValueError("Expected at least two runs")
+    if not paths:
+        raise ValueError("Expected at least one run")
     runs = [json.loads(p.read_text(encoding="utf8")) for p in paths]
     first = runs[0]
     for run in runs:
         if (
             not run["complete"]
-            or not run["scores"]
-            or run["scores"].keys() != run["traces"].keys()
+            or not run["traces"]
+            or (run["scores"] and run["scores"].keys() != run["traces"].keys())
         ):
-            raise ValueError("Expected complete scored runs")
-        if run["scores"].keys() != first["scores"].keys() or any(
-            run["config"][key] != first["config"][key]
-            for key in ("dataset", "eval", "model")
+            raise ValueError("Expected complete runs")
+        if (
+            run["traces"].keys() != first["traces"].keys()
+            or run["scores"].keys() != first["scores"].keys()
+            or any(
+                run["config"].get(key) != first["config"].get(key)
+                for key in ("dataset", "eval", "model")
+            )
         ):
             raise ValueError("Expected matching questions, dataset and judge settings")
     columns = []
@@ -30,7 +34,7 @@ def compare(paths):
             name = "Self RAG (prompted)"
         columns.append(f"{name} ({path.parent.name})")
     rows = [["Metric", *columns], ["---", *(["---:"] * len(paths))]]
-    rows.append(["questions", *[str(len(r["scores"])) for r in runs]])
+    rows.append(["questions", *[str(len(r["traces"])) for r in runs]])
     rows.append(
         [
             "k",
@@ -51,6 +55,34 @@ def compare(paths):
             values = [s[metric] for s in run["scores"].values() if metric in s]
             row.append(f"{mean(values):.4f}" if values else "n/a")
         rows.append(row)
+    if all("question_seconds" in run for run in runs):
+        rows.append(
+            [
+                "mean pipeline seconds",
+                *[f"{mean(r['question_seconds'].values()):.6f}" for r in runs],
+            ]
+        )
+        for field in (
+            "cost",
+            "billed_cost",
+            "input_tokens",
+            "output_tokens",
+            "cached_tokens",
+        ):
+            indexing = [
+                sum(s["usage"][field] for s in r["indexing_trace"]["steps"])
+                for r in runs
+            ]
+            rows.append([f"indexing {field}", *[f"{v:.8g}" for v in indexing]])
+            rows.append(
+                [
+                    f"mean question {field}",
+                    *[
+                        f"{(r['totals'][field] - v) / len(r['traces']):.8g}"
+                        for r, v in zip(runs, indexing)
+                    ],
+                ]
+            )
     for field in first["totals"]:
         rows.append([field, *[f"{r['totals'][field]:.8g}" for r in runs]])
     for field in ("cache_hit_share", "cache_saving_usd"):

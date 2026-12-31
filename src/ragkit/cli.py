@@ -24,6 +24,7 @@ from ragkit.generate.prompting import (
     ZeroShot,
 )
 from ragkit.guard.checks import CANARY, Moderation, Monitor, Validation
+from ragkit.index.chroma import ChromaIndex
 from ragkit.index.keyword import KeywordIndex, bm25, jaccard
 from ragkit.index.local import BGE, MiniLM, VectorIndex, cosine, dot, euclidean
 from ragkit.index.rows import cached_build
@@ -53,7 +54,18 @@ def registry():
     register_stages(r)
     r.register("index.embedder", "bge_small_en_v1_5", Variant(BGE))
     r.register("index.embedder", "minilm_l6_v2", Variant(MiniLM))
-    r.register("index.store", "memory", Variant(VectorIndex))
+    r.register(
+        "index.store", "memory", Variant(VectorIndex, provides=frozenset({"memory"}))
+    )
+    r.register(
+        "index.store",
+        "chroma",
+        Variant(
+            ChromaIndex,
+            similarities=frozenset({"cosine"}),
+            requires=frozenset({"index.embedder"}),
+        ),
+    )
     dense = {"cosine": cosine, "dot": dot, "euclidean": euclidean}
     for name, metric in {**dense, "bm25": bm25, "jaccard": jaccard}.items():
         r.register("index.similarity", name, Variant(metric))
@@ -72,7 +84,7 @@ def registry():
         params = {"k": int}
         needs = set() if name == "keyword" else {"index.embedder"}
         if name == "hierarchical":
-            needs.add("ingest.chunker:sections")
+            needs.update({"ingest.chunker:sections", "index.store:memory"})
             params["n"] = int
         if name == "small_to_big":
             needs.add("ingest.chunker:parents")
@@ -320,7 +332,8 @@ def _prepare(config, dataset, client, embedder, indexing_steps):
         if mode != "keyword":
             if embedder is None:
                 embedder = component("index.embedder", settings["embedder"])
-            vector = VectorIndex(embedder, metric)
+            store = r.lookup("index.store", settings["store"]["name"])
+            vector = store.implementation(embedder, metric)
             if injected:
                 vector.build(chunks)
             else:
@@ -387,6 +400,7 @@ def execute(config, dataset, client, embedder=None, *, score=False, anyjev=None)
     indexing_steps = []
     start = perf_counter()
     indexing = None
+    question_seconds = {}
     traces = {}
     scores = {}
     safety = isinstance(dataset, Attacks)
@@ -406,9 +420,11 @@ def execute(config, dataset, client, embedder=None, *, score=False, anyjev=None)
         )
         indexing = perf_counter() - start if pipeline.retriever else 0
         for question in dataset.load_questions():
+            started = perf_counter()
             try:
                 answer, trace = pipeline.run(Query(question.question))
             finally:
+                question_seconds[question.id] = perf_counter() - started
                 traces[question.id] = Trace(tuple(pipeline.steps))
             blocked = any(
                 step.component == "guard" and not step.outputs["verdict"].yes
@@ -450,12 +466,20 @@ def execute(config, dataset, client, embedder=None, *, score=False, anyjev=None)
         if indexing is None:
             indexing = perf_counter() - start
         path = _save_run(
-            config, traces, indexing, complete, scores, Trace(tuple(indexing_steps))
+            config,
+            traces,
+            indexing,
+            complete,
+            scores,
+            Trace(tuple(indexing_steps)),
+            question_seconds,
         )
     return path
 
 
-def _save_run(config, traces, indexing, complete, scores, indexing_trace):
+def _save_run(
+    config, traces, indexing, complete, scores, indexing_trace, question_seconds
+):
     totals = Usage(
         **{
             field.name: sum(
@@ -487,6 +511,7 @@ def _save_run(config, traces, indexing, complete, scores, indexing_trace):
                 "cache": cache_report(totals),
                 "complete": complete,
                 "indexing_seconds": indexing,
+                "question_seconds": question_seconds,
                 "indexing_trace": asdict(indexing_trace),
             },
             ensure_ascii=False,
@@ -494,6 +519,18 @@ def _save_run(config, traces, indexing, complete, scores, indexing_trace):
         ),
         encoding="utf8",
     )
+    with (folder / "events.jsonl").open("w", encoding="utf8") as stream:
+        for qid, trace in [(None, indexing_trace), *traces.items()]:
+            for i, step in enumerate(trace.steps):
+                event = {
+                    "event": "step",
+                    "question_id": qid,
+                    "position": i,
+                    "component": step.component,
+                    "usage": asdict(step.usage),
+                }
+                print(json.dumps(event), file=stream)
+        print(json.dumps({"event": "end", "complete": complete}), file=stream)
     return path
 
 
