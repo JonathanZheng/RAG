@@ -101,6 +101,9 @@ def test_scoring_and_comparison(tmp_path, monkeypatch):
         assert run["totals"]["seconds"] >= 3
         paths.append(path)
     assert "| recall | 1.0000 | n/a |" in compare(paths)
+    run["config"]["pipeline"]["name"] = "self_rag"
+    path.write_text(json.dumps(run))
+    assert "Self RAG (prompted)" in compare(paths)
     run["complete"] = False
     path.write_text(json.dumps(run))
     with pytest.raises(ValueError, match="complete"):

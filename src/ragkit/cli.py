@@ -30,6 +30,7 @@ from ragkit.index.rows import cached_build
 from ragkit.ingest.chunkers import register_chunkers
 from ragkit.ingest.cleaners import register_cleaners
 from ragkit.judge.anyjev import AnyJev
+from ragkit.pipelines.adaptive import Adaptive, Corrective, Flare, SelfRAG
 from ragkit.pipelines.baseline import Baseline, RecordingClient
 from ragkit.pipelines.react import ReAct
 from ragkit.retrieve.fusion import RRF, Hybrid, MultiQuery, Transformed
@@ -114,6 +115,23 @@ def registry():
         "index.store",
         "retrieve.retriever",
     }
+    for name, implementation in (
+        ("adaptive", Adaptive),
+        ("corrective", Corrective),
+        ("flare", Flare),
+        ("self_rag", SelfRAG),
+    ):
+        r.register(
+            "pipeline",
+            name,
+            Variant(
+                implementation,
+                {"max_steps": int},
+                frozenset({"max_steps"}),
+                requires=frozenset(retrieval),
+                excludes=frozenset(unsupported),
+            ),
+        )
     r.register(
         "pipeline",
         "react",
