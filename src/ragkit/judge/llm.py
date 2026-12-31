@@ -3,6 +3,7 @@ import json
 from ragkit.core.types import Verdict
 
 RUBRIC = {
+    "relevance": "The passages contain evidence relevant to the question.",
     "correctness": "The answer agrees with the reference without factual errors.",
     "completeness": "The answer covers all requested information in the reference.",
     "groundedness": "All factual claims in the answer follow from the passages.",

@@ -128,3 +128,21 @@ The trace contract for [baseline scores](docs/results/baseline.md) is as follows
   both datasets' completeness against the reference. With passages it also
   grades support for claims (groundedness) and use of relevant evidence
   (utilisation). Each score ranges from zero to one.
+
+### Grounding and judge agreement
+
+Use `configs/experiments/grounded.yaml` to require retrieved chunk IDs.
+The generator abstains on missing or unknown citations or when the LLM
+does not fully support the draft from the cited passages alone. Confidence
+is the draft's grounding score (zero without valid citations), not a
+calibrated probability. Compare against `configs/base.yaml` with `--score`
+on both runs and check correctness alongside groundedness.
+
+For a second judge, serve `morriszjm/Tacit-1.7B` through the local
+[AnyJev gateway](https://github.com/nokia-applied-research/AnyJev#readme)
+at `127.0.0.1:8100/v1/decide`. The model identity is assumed. Add
+`--anyjev` to both runs. This enables scoring, including a separate
+relevance check when passages exist. The usual model still generates and
+grades answers. Each question records the local yes probability under
+`anyjev_*` and binary agreement under `agreement_*` (LLM score 1 means yes).
+The report averages these indicators to give agreement rates.

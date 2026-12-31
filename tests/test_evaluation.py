@@ -172,3 +172,36 @@ def test_grading_isolation():
         assert data["answer"] == answer.text
         assert data["passages"] == expected
         assert ("reference" in data) == (not expected)
+
+
+def test_local_agreement(tmp_path, monkeypatch):
+    from unittest.mock import patch
+
+    monkeypatch.chdir(tmp_path)
+    config = load_config(CONFIGS / "base.yaml", registry())
+    client = FakeClient(
+        [
+            Reply(text, Usage())
+            for text in [
+                "sun",
+                '{"completeness":1,"correctness":0.5}',
+                '{"groundedness":1,"utilisation":1}',
+                '{"relevance":1}',
+            ]
+        ]
+    )
+    with patch("ragkit.judge.anyjev.HTTPConnection") as connect:
+        gateway = connect.return_value
+        response = gateway.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"answer":"yes","probs":{"yes":0.8,"no":0.2}}'
+        path = execute(config, Dataset(), client, Embedder(), anyjev=True)
+    run = json.loads(path.read_text())
+    scores = run["scores"]["q"]
+    assert scores["agreement_correctness"] == 0
+    assert scores["agreement_groundedness"] == 1
+    assert scores["anyjev_relevance"] == 0.8
+    assert gateway.request.call_count == 5
+    state = json.loads(gateway.request.call_args.args[2])["state"]
+    assert "reference" not in json.loads(state)
+    assert json.loads(state)["passages"] == ["sun"]

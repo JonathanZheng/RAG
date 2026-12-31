@@ -3,6 +3,7 @@ import string
 from collections import Counter
 from math import log2
 
+from ragkit.core.interfaces import Judge
 from ragkit.judge.llm import LLMJudge
 
 
@@ -11,7 +12,7 @@ def tokens(text):
     return re.sub(r"\b(a|an|the)\b", " ", plain).split()
 
 
-def evaluate(question, answer, passages, client):
+def evaluate(question, answer, passages, client, comparison: Judge | None = None):
     predicted, gold = tokens(answer.text), tokens(question.gold_answer)
     scores = {"exact_match": float(predicted == gold)}
     criteria = ["completeness"]
@@ -41,6 +42,13 @@ def evaluate(question, answer, passages, client):
             "passages": passages,
         }
         verdicts.update(judge.evaluate(["groundedness", "utilisation"], evidence))
+        if comparison:
+            verdicts["relevance"] = judge.judge("relevance", evidence)
+    if comparison:
+        for key, verdict in verdicts.items():
+            other = comparison.judge(key, inputs if key in criteria else evidence)
+            scores[f"anyjev_{key}"] = other.score
+            scores[f"agreement_{key}"] = float(other.yes == verdict.yes)
     return scores | {key: v.score for key, v in verdicts.items()}
 
 
