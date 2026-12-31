@@ -392,3 +392,76 @@ runs and compared them offline. The sample covers just 22 distinct questions
 and mostly complete answers. Repeated questions limit independence, and
 two models can share mistakes. This comparison provides no human ratings
 or estimate of agreement with people.
+
+## 2026-12-31 UTC | Architecture pilot
+
+At `2c41a09`, we ran each recipe once on the first five questions in loader
+order from each small dev split, keeping the full corresponding small
+corpus. We compared `configs/base.yaml` with the named YAML files under
+`configs/experiments/`, changing only the dataset for docs. We used the
+three-round limits where configured, Flash at temperature zero with
+thinking off and a 256-token output cap. Tree needs the docs outline.
+The fixed-prefix pilot also uses only docs because the HotpotQA corpus
+is much longer.
+
+Correctness is token F1 on HotpotQA and the Flash llm/v2 reference
+judge score on docs. The judge also graded completeness on both sets.
+Passages were omitted from judging to skip evidence grades. Usage includes
+planning, answering and judging. Cached input is part of input. Runs
+shared a cache namespace within each dataset, so order affects peak cost.
+Differences subtract the matching baseline per question. Brackets give
+95% percentile intervals from 10,000 paired resamples of five questions
+with replacement (NumPy default_rng, seed 0, same draws for each row).
+
+### Kubernetes docs
+
+| Recipe | Correctness | Difference [95% interval] | Input / output | Cached input | Peak USD |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| base | 1.000 | +0.000 [+0.000, +0.000] | 6,312 / 213 | 128 | 0.002112 |
+| advanced | 1.000 | +0.000 [+0.000, +0.000] | 6,820 / 301 | 640 | 0.002219 |
+| corrective | 1.000 | +0.000 [+0.000, +0.000] | 8,276 / 217 | 0 | 0.002743 |
+| self_rag | 1.000 | +0.000 [+0.000, +0.000] | 17,135 / 501 | 4,224 | 0.004500 |
+| flare | 1.000 | +0.000 [+0.000, +0.000] | 15,968 / 520 | 4,352 | 0.004135 |
+| adaptive | 1.000 | +0.000 [+0.000, +0.000] | 6,610 / 217 | 4,224 | 0.001002 |
+| plan | 1.000 | +0.000 [+0.000, +0.000] | 9,825 / 327 | 1,152 | 0.003001 |
+| agentic | 1.000 | +0.000 [+0.000, +0.000] | 22,106 / 802 | 4,736 | 0.006202 |
+| a_rag | 1.000 | +0.000 [+0.000, +0.000] | 12,257 / 1,061 | 5,120 | 0.003445 |
+| graph | 1.000 | +0.000 [+0.000, +0.000] | 6,342 / 198 | 2,176 | 0.001500 |
+| tree | 0.700 | -0.300 [-0.700, +0.000] | 12,686 / 259 | 0 | 0.004117 |
+| cache_approximation | 1.000 | +0.000 [+0.000, +0.000] | 494,203 / 283 | 393,856 | 0.032807 |
+
+The baseline already received full credit on every question. Only tree
+lost points and its interval includes zero. Preloading the full corpus
+matched baseline correctness but consumed 78 times the input tokens,
+even though 79.7% of input came from the provider cache.
+
+### HotpotQA
+
+| Recipe | Token F1 | Difference [95% interval] | Input / output | Cached input | Peak USD |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| base | 0.434 | +0.000 [+0.000, +0.000] | 3,626 / 139 | 0 | 0.001255 |
+| advanced | 0.251 | -0.183 [-0.564, +0.013] | 4,138 / 298 | 128 | 0.001561 |
+| corrective | 0.324 | -0.110 [-0.400, +0.069] | 7,789 / 234 | 0 | 0.002618 |
+| self_rag | 0.246 | -0.188 [-0.565, +0.000] | 9,530 / 427 | 1,664 | 0.002882 |
+| flare | 0.252 | -0.183 [-0.565, +0.017] | 10,087 / 491 | 1,920 | 0.003051 |
+| adaptive | 0.246 | -0.188 [-0.565, +0.000] | 9,425 / 450 | 3,712 | 0.002276 |
+| plan | 0.255 | -0.179 [-0.556, +0.017] | 6,089 / 346 | 128 | 0.002204 |
+| agentic | 0.257 | -0.178 [-0.444, +0.011] | 18,755 / 832 | 3,840 | 0.005496 |
+| a_rag | 0.421 | -0.014 [-0.150, +0.109] | 11,793 / 1,028 | 5,120 | 0.003266 |
+| graph | 0.250 | -0.184 [-0.565, +0.013] | 3,694 / 189 | 768 | 0.001109 |
+
+Every HotpotQA interval includes zero. On the third question, the
+baseline and A-RAG scored 1.0 while all other recipes scored at most
+0.334. This single question explains much of the mean decline. Token F1
+can penalize extra words even when an answer contains the right fact.
+
+These are convenience samples of five out of 50 per split. The intervals
+describe variation within those five pairs only. Identical scores give
+zero-width intervals even when performance elsewhere is uncertain.
+There were no repeats to estimate model variation, and the same model
+generated and judged docs answers. No winner was selected.
+
+A separate Flash beta probe continued a supplied sentence prefix with
+Paris and returned three token log probabilities in the same reply.
+This confirms joint API support on one request. The FLARE row uses
+explicit search requests. It does not test a confidence threshold.

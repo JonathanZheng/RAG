@@ -65,8 +65,8 @@ with the pinned cross encoder above. The original question goes to generation.
 - `self_rag.yaml` imitates Self RAG with a draft and a prompted judge that
   requests missing evidence or returns DONE.
 - `flare.yaml` uses the search request form. The writer stops at an uncertain
-  fact with [SEARCH] and revises its draft after retrieval. Joint token
-  probability and prefix completion support remains unverified.
+  fact with [SEARCH] and revises its draft after retrieval. A [live probe](findings.md#2026-12-31-utc--architecture-pilot) confirmed joint token
+  probability and prefix completion support. This recipe still uses explicit requests.
 - `adaptive.yaml` routes by intent to no search, one search (also the fallback)
   or the Self RAG loop.
 
