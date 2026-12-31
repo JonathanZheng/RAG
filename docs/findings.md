@@ -288,7 +288,8 @@ The table counts 23 successful docs replies (21 original and two retries),
 excluding the failed pair. On those same
 23 questions, recall changed from 0.8780 to 0.9008 at five and from
 0.8780 to 0.8573 at 1,000 tokens. This convenience sample excludes failed
-or unattempted questions. No HotpotQA HyDE result is available.
+or unattempted questions. See [query transformation coverage](#query-transformation-coverage)
+for the HotpotQA retry.
 
 For retrieval variants, the earlier screening rule triggered five-hit
 answer checks only for docs diversity, docs small to big and HotpotQA
@@ -562,10 +563,29 @@ unsupported claims among substantive answers.
 
 The earlier retrieval comparison covers rewrite and expansion on both
 sets. Hypothetical questions cover five queries per dataset in a restricted
-pool. HyDE has 23 paired docs observations and no HotpotQA observations.
-The observed docs gain at five hits reverses at equal tokens. The remaining
-77 queries were left unattempted in this comparison, so a full paired
-estimate is unavailable.
+pool. The original 23 paired docs observations show higher recall at five
+hits and lower recall at equal tokens. Only aggregate results were available
+for those observations. Without their IDs, the remaining 27 docs questions
+could not be distinguished from completed questions. This retry included
+zero docs questions, so there is no full docs estimate or paired interval.
+
+For each of the 50 HotpotQA dev questions, DeepSeek Flash generated a
+short hypothetical document (temperature zero, thinking off, up to
+768 output tokens). We embedded each document as a BGE passage and
+searched the same cosine index as the original query. Replaying the original queries reproduced
+both baseline means. The intervals below resample paired recall changes
+10,000 times with seed 0 and report the 2.5th and 97.5th percentiles.
+
+| HotpotQA cutoff | Baseline recall | HyDE recall | Change (95% CI) |
+| --- | ---: | ---: | ---: |
+| Five hits | 0.8437 | 0.9395 | +0.0958 [+0.0040, +0.1934] |
+| 1,000 BGE tokens | 0.9341 | 0.9446 | +0.0105 [-0.0618, +0.0857] |
+
+The five-hit gain shrinks when both rankings can use 1,000 passage tokens.
+At that cutoff the interval includes losses and gains. These exploratory
+intervals capture question sampling only, with one generation per question
+and no adjustment for multiple comparisons. Answer quality was not tested
+in this retry.
 
 ## 2026-12-31 UTC | Local search, safety and judge prompts
 
