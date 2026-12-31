@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +8,10 @@ from ragkit.core.types import Chunk, Scored, Span
 
 # Bump on changes to the corresponding enrichment prompt or reply schema.
 PROMPT_VERSIONS = {"contextual": 1, "hypothetical_questions": 1}
+
+
+def document_version(document):
+    return sha256(json.dumps(asdict(document), sort_keys=True).encode()).hexdigest()
 
 
 def cached_build(index, chunks, documents, config, *, dense, chunk_revision=None):
@@ -25,18 +29,48 @@ def cached_build(index, chunks, documents, config, *, dense, chunk_revision=None
     if enrichers := config["ingest"].get("enrichers"):
         versions = [PROMPT_VERSIONS[b["name"]] for b in enrichers]
         key.update(json.dumps([config["model"], versions], sort_keys=True).encode())
-    for record in (*documents, *chunks):
+    previous = Path(".cache/latest") / key.hexdigest()
+    for document in documents:
+        key.update(document_version(document).encode())
+    for record in chunks:
         key.update(json.dumps(asdict(record), sort_keys=True).encode())
     path = Path(".cache/index") / key.hexdigest()
     if path.exists():
         index.load(path)
     else:
-        index.build(chunks)
+        if documents and previous.exists():
+            index.load(previous)
+            # Features depend on the search text and the settings above.
+            known = {}
+            rows = iter(index.rows)
+            for chunk, feature in rows:
+                first, *rest = chunk.search_texts
+                known[first] = feature
+                for text in rest:
+                    known[text] = next(rows)[1]
+            missing = {}
+            for chunk in chunks:
+                for text in chunk.search_texts:
+                    if text not in known and text not in missing:
+                        missing[text] = replace(chunk, search_texts=(text,))
+            index.build(list(missing.values()))
+            known.update(zip(missing, (v for _, v in index.rows), strict=True))
+            index.rows = [
+                (chunk, known[text]) for chunk in chunks for text in chunk.search_texts
+            ]
+        else:
+            index.build(chunks)
         path.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=path.parent) as temp:
             pending = Path(temp) / "rows"
             index.save(pending)
             pending.replace(path)
+    if documents:
+        previous.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=previous.parent) as temp:
+            link = Path(temp) / "rows"
+            link.hardlink_to(path)
+            link.replace(previous)
 
 
 class Rows:

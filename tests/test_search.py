@@ -198,3 +198,26 @@ def test_enrichment_cache(tmp_path, monkeypatch, dense, name):
     monkeypatch.setitem(PROMPT_VERSIONS, name, PROMPT_VERSIONS[name] + 1)
     assert build() == 4
     assert build() == 4
+
+
+def test_incremental_features(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    config = load_config(CONFIGS / "base.yaml", registry())
+    embedder = Embeddings()
+    index = VectorIndex(embedder)
+    docs = Data().load()
+    cached_build(index, [A, B], docs, config, dense=True)
+    calls = []
+
+    def embed(texts, kind):
+        calls.extend(texts)
+        return [[0, 1] for _ in texts]
+
+    monkeypatch.setattr(embedder, "embed", embed)
+    changed = Chunk("a", A.span, "snow", ("snow", "sun moon"))
+    cached_build(
+        index, [changed], [Document("d", "snow", "source")], config, dense=True
+    )
+    assert calls == ["snow"]
+    assert [chunk for chunk, _ in index.rows] == [changed, changed]
+    assert [v.tolist() for _, v in index.rows] == [[0, 1], [1, 0]]

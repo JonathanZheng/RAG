@@ -14,6 +14,8 @@ from uuid import uuid4
 import holidays
 from jsonschema import Draft202012Validator
 
+from ragkit.ops.service import RequestQueue, Unavailable
+
 from .registry import Registry, Variant
 from .types import Data, Reply, Usage
 
@@ -50,6 +52,7 @@ class SpendingLimit:
             raise ValueError("Expected a finite nonnegative USD limit")
         self._remaining = int(limit * _SCALE)
         self._lock = Lock()
+        self.queue = RequestQueue()
         self.user_id = uuid4().hex
 
     def _check(self, amount: int):
@@ -98,7 +101,10 @@ def _post(path: str, body: str) -> dict:
         pass
     key = connection = result = response = None
     detail = f" (HTTP {status})" if type(status) is int else ""
-    raise RuntimeError("DeepSeek request failed" + detail)
+    error = (
+        Unavailable if status in (None, 408, 429, 500, 502, 503, 504) else RuntimeError
+    )
+    raise error("DeepSeek request failed" + detail)
 
 
 def _reply(result: dict, seconds: float) -> tuple[Reply, int]:
@@ -244,7 +250,23 @@ class DeepSeekClient:
         """Check headroom without holding funds during indexing."""
         self._limit.check(self._reservation())
 
+    def healthy(self):
+        """Local readiness, without making a billable probe."""
+        try:
+            self.preflight()
+        except RuntimeError:
+            return False
+        return bool(os.getenv("DEEPSEEK_API_KEY")) and self._limit.queue.healthy()
+
     def _request(self, path: str, body: str) -> Reply:
+        for attempt in range(2):
+            try:
+                return self._limit.queue.run(lambda: self._attempt(path, body))
+            except Unavailable:
+                if attempt or not self.healthy():
+                    raise
+
+    def _attempt(self, path: str, body: str) -> Reply:
         reserved = self._reservation()
         self._limit.reserve(reserved)
         start = monotonic()

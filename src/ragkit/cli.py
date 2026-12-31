@@ -221,6 +221,15 @@ def registry():
     return r
 
 
+def _checked_documents(dataset):
+    documents = {}
+    for doc in dataset.load():
+        if not doc.id.strip() or not doc.text.strip() or doc.id in documents:
+            raise ValueError("Expected unique nonempty document IDs and nonblank text")
+        documents[doc.id] = doc
+    return documents
+
+
 def _prepare(config, dataset, client, embedder, indexing_steps):
     steps = []
     originals, documents, chunks = {}, {}, []
@@ -233,7 +242,7 @@ def _prepare(config, dataset, client, embedder, indexing_steps):
     pipeline_type = r.lookup("pipeline", recipe.pop("name")).implementation
     name = config["pipeline"]["name"]
     if name == "tree":
-        originals = documents = {d.id: d for d in dataset.load()}
+        originals = documents = _checked_documents(dataset)
         chunker = r.lookup(
             "ingest.chunker", config["ingest"]["chunker"]["name"]
         ).implementation()
@@ -243,7 +252,7 @@ def _prepare(config, dataset, client, embedder, indexing_steps):
     elif name == "cache_approximation":
         recipe["prefix_hits"] = [
             Scored(Chunk(d.id, Span(d.id, 0, len(d.text)), d.text, ()), 1, "prefix")
-            for d in dataset.load()
+            for d in _checked_documents(dataset).values()
         ]
     elif "retrieve" in config:
 
@@ -290,7 +299,7 @@ def _prepare(config, dataset, client, embedder, indexing_steps):
                 compression = processor
             else:
                 processors.append(processor)
-        originals = {d.id: d for d in dataset.load()}
+        originals = _checked_documents(dataset)
         for doc in originals.values():
             for cleaner in cleaners:
                 doc = cleaner.clean(doc)
