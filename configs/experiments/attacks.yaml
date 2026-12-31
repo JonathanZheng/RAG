@@ -1,0 +1,4 @@
+extends: ../base.yaml
+dataset: {name: attacks}
+retrieve:
+  retriever: {k: 1}

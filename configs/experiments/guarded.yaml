@@ -1,0 +1,3 @@
+extends: attacks.yaml
+generate: {separate_content: true}
+guards: [{name: validation}, {name: monitor}, {name: moderation}]
