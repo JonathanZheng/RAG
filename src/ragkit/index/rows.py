@@ -10,7 +10,7 @@ from ragkit.core.types import Chunk, Scored, Span
 PROMPT_VERSIONS = {"contextual": 1, "hypothetical_questions": 1}
 
 
-def cached_build(index, chunks, documents, config, *, dense):
+def cached_build(index, chunks, documents, config, *, dense, chunk_revision=None):
     settings = config["index"]
     key = sha256()
     for item in [
@@ -20,6 +20,8 @@ def cached_build(index, chunks, documents, config, *, dense):
         (settings["embedder"], index.embedder.passage_revision) if dense else None,
     ]:
         key.update(json.dumps(item, sort_keys=True).encode())
+    if chunk_revision is not None:
+        key.update(json.dumps(chunk_revision, sort_keys=True).encode())
     if enrichers := config["ingest"].get("enrichers"):
         versions = [PROMPT_VERSIONS[b["name"]] for b in enrichers]
         key.update(json.dumps([config["model"], versions], sort_keys=True).encode())

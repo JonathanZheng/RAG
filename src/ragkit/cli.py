@@ -8,7 +8,7 @@ from time import perf_counter
 from uuid import uuid4
 
 from ragkit.core.config import load_config
-from ragkit.core.models import SpendingLimit, register_models
+from ragkit.core.models import SpendingLimit, cache_report, register_models
 from ragkit.core.registry import Registry, Variant
 from ragkit.core.types import Query, Run, Trace, Usage
 from ragkit.eval.attacks import Attacks
@@ -94,6 +94,8 @@ def registry():
                 ),
             ),
         )
+    for fmt in ("plain", "toon"):
+        r.register("generate.context_format", fmt, Variant(str))
     r.register("generate", "direct", Variant(ZeroShot, {"separate_content": bool}))
     r.register("generate", "zero_shot", Variant(ZeroShot, {"separate_content": bool}))
     r.register("generate", "grounded", Variant(Grounded))
@@ -182,7 +184,23 @@ def _prepare(config, dataset, client, embedder, indexing_steps):
         cleaners = [
             component("ingest.cleaners", block) for block in ingest.get("cleaners", [])
         ]
-        chunker = component("ingest.chunker", ingest["chunker"])
+        injected = embedder is not None
+        block = ingest["chunker"]
+        chunk_revision = None
+        if block["name"] == "semantic":
+            if not injected:
+                embedder = component(
+                    "index.embedder",
+                    config["index"].get("embedder", {"name": "bge_small_en_v1_5"}),
+                )
+            chunk_revision = getattr(embedder, "passage_revision", None)
+            chunker = component("ingest.chunker", dict(block, embedder=embedder))
+        elif block["name"] in ("agentic", "adaptive"):
+            chunk_revision = [config["model"], 1]  # Bump on prompt or schema changes.
+            recorder = RecordingClient(client, block["name"], indexing_steps)
+            chunker = component("ingest.chunker", dict(block, client=recorder))
+        else:
+            chunker = component("ingest.chunker", block)
 
         def recorded(slot, block):
             params = block.copy()
@@ -220,19 +238,30 @@ def _prepare(config, dataset, client, embedder, indexing_steps):
             else None
         )
         if mode != "keyword":
-            injected = embedder is not None
-            if not injected:
+            if embedder is None:
                 embedder = component("index.embedder", settings["embedder"])
             vector = VectorIndex(embedder, metric)
             if injected:
                 vector.build(chunks)
             else:
                 cached_build(
-                    vector, chunks, list(originals.values()), config, dense=True
+                    vector,
+                    chunks,
+                    list(originals.values()),
+                    config,
+                    dense=True,
+                    chunk_revision=chunk_revision,
                 )
         if mode in ("keyword", "hybrid"):
             keyword = KeywordIndex(metric if mode == "keyword" else bm25)
-            cached_build(keyword, chunks, list(originals.values()), config, dense=False)
+            cached_build(
+                keyword,
+                chunks,
+                list(originals.values()),
+                config,
+                dense=False,
+                chunk_revision=chunk_revision,
+            )
         factory = r.lookup("retrieve.retriever", mode).implementation
         if mode == "hybrid":
             retriever = factory(vector, keyword, fusion)
@@ -248,6 +277,8 @@ def _prepare(config, dataset, client, embedder, indexing_steps):
             retriever = Transformed(retriever, transforms, fusion)
         k = config["retrieve"]["retriever"]["k"]
     generation = config["generate"].copy()
+    if fmt := generation.get("context_format"):
+        generation["context_format"] = fmt["name"]
     generator = r.lookup("generate", generation.pop("name")).implementation
     pipeline = pipeline_type(
         client,
@@ -367,6 +398,7 @@ def _save_run(config, traces, indexing, complete, scores, indexing_trace):
         json.dumps(
             {
                 **asdict(run),
+                "cache": cache_report(totals),
                 "complete": complete,
                 "indexing_seconds": indexing,
                 "indexing_trace": asdict(indexing_trace),

@@ -9,6 +9,7 @@ from ragkit.core.types import Chunk, Document
 
 from .fixed import Fixed, validate_window
 from .spans import make_chunks
+from .topics import Adaptive, Agentic, Semantic
 
 
 class Recursive(Fixed):
@@ -65,6 +66,16 @@ class ParentSections(Fixed):
 
 
 def register_chunkers(registry: Registry):
+    for name, cls in (
+        ("semantic", Semantic),
+        ("agentic", Agentic),
+        ("adaptive", Adaptive),
+    ):
+        registry.register(
+            "ingest.chunker",
+            name,
+            Variant(cls, {"size": int}, validate=validate_window),
+        )
     for name, cls in (("fixed", Fixed), ("recursive", Recursive)):
         registry.register(
             "ingest.chunker",
