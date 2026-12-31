@@ -379,6 +379,20 @@ Verification increased HotpotQA groundedness by 0.096 but reduced F1 by
 0.0754 and more than doubled peak cost. ReAct made only seven additional
 searches across 100 questions, limiting what this says about longer loops.
 
+## 2026-12-31 UTC | AI agreement on answer completeness
+
+Claude's AI ratings agreed with the saved model judge on 24 of 25 answers
+(96%). Both marked 20 answers complete and four incomplete. On the one
+disagreement, Claude marked a documentation answer complete and the judge
+gave it 0.5. Only a judge score of 1 counts as complete. Agreement was
+12 of 13 on documentation and 12 of 12 on HotpotQA.
+
+We matched the questions, references, answers and scores to four saved
+runs and compared them offline. The sample covers just 22 distinct questions
+and mostly complete answers. Repeated questions limit independence, and
+two models can share mistakes. This comparison provides no human ratings
+or estimate of agreement with people.
+
 ## 2026-12-31 UTC | Architecture pilot
 
 At `2c41a09`, we ran each recipe once on the first five questions in loader
