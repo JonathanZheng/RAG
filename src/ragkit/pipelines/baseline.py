@@ -98,7 +98,16 @@ class Baseline:
             return Answer("Blocked"), Trace(tuple(steps))
         ranked = self.retrieve(query, steps)
         answer = self.generator.generate(query, ranked)
-        if not self.allowed(answer.text, "output"):
+        provider_blocks = sum(
+            step.component == "generate"
+            and step.outputs["reply"].finish_reason == "content_filter"
+            for step in steps
+        )
+        if provider_blocks:
+            steps.append(
+                Step("provider_block", {}, {"count": provider_blocks}, Usage())
+            )
+        if provider_blocks or not self.allowed(answer.text, "output"):
             answer = Answer("Blocked")
             # Later generation prompts can include earlier drafts.
             for i, step in enumerate(steps):
