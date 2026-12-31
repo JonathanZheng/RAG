@@ -1,3 +1,4 @@
+from dataclasses import replace
 from time import perf_counter
 
 from ragkit.core.interfaces import ModelClient, Retriever
@@ -45,9 +46,11 @@ class Baseline:
         processors=(),
         compression=None,
         generator=ZeroShot,
+        guards=(),
     ):
         self.steps = [] if steps is None else steps
         self.recorder = RecordingClient(client, "generate", self.steps)
+        self.guards = guards
         self.generator = generator(self.recorder)
         self.retriever = retriever
         self.k = k
@@ -73,11 +76,34 @@ class Baseline:
                 ranked = self.compression.process(query, ranked)
         return ranked
 
+    def allowed(self, text, stage):
+        for guard in self.guards:
+            verdict = guard.check(text, stage)
+            self.steps.append(
+                Step(
+                    "guard",
+                    {"stage": stage, "name": type(guard).__name__},
+                    {"verdict": verdict},
+                    Usage(),
+                )
+            )
+            if not verdict.yes:
+                return False
+        return True
+
     def run(self, query: Query) -> tuple[Answer, Trace]:
         steps = self.steps
         steps.clear()
+        if not self.allowed(query.text, "input"):
+            return Answer("Blocked"), Trace(tuple(steps))
         ranked = self.retrieve(query, steps)
         answer = self.generator.generate(query, ranked)
+        if not self.allowed(answer.text, "output"):
+            answer = Answer("Blocked")
+            # Later generation prompts can include earlier drafts.
+            for i, step in enumerate(steps):
+                if step.component == "generate":
+                    steps[i] = replace(step, inputs={}, outputs={"blocked": True})
         steps.append(
             Step(
                 "answer",
