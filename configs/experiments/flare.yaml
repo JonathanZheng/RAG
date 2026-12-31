@@ -1,0 +1,2 @@
+extends: ../base.yaml
+pipeline: {name: flare, max_steps: 3}

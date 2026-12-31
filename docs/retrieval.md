@@ -54,3 +54,24 @@ retrieve:
       model_hash: 5d3e70fd0c9ff14b9b5169a51e957b7a9c74897afd0a35ce4bd318150c1d4d4a
       tokenizer_hash: d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66
 ```
+
+## Retrieval recipes
+
+In `configs/experiments/`, `advanced.yaml` rewrites the question and reranks
+with the pinned cross encoder above. The original question goes to generation.
+
+- `corrective.yaml` grades passages, drops irrelevant ones and retries locally
+  with a new query. The last round only grades.
+- `self_rag.yaml` imitates Self RAG with a draft and a prompted judge that
+  requests missing evidence or returns DONE.
+- `flare.yaml` uses the search request form. The writer stops at an uncertain
+  fact with [SEARCH] and revises its draft after retrieval. Joint token
+  probability and prefix completion support remains unverified.
+- `adaptive.yaml` routes by intent to no search, one search (also the fallback)
+  or the Self RAG loop.
+
+`max_steps` bounds planning rounds after initial retrieval. Each round uses
+one model call (two for Self RAG) before any schema retries or configured
+query transforms. Repeated queries stop the loop. The configured generator
+answers from the collected passages. Retrieval metrics describe the first
+search, with zero hits for skipped searches.

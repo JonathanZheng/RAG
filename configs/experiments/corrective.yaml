@@ -1,0 +1,2 @@
+extends: ../base.yaml
+pipeline: {name: corrective, max_steps: 3}

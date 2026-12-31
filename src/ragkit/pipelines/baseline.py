@@ -97,8 +97,9 @@ class Baseline:
         steps.clear()
         if not self.allowed(query.text, "input"):
             return Answer("Blocked"), Trace(tuple(steps))
-        ranked = self.retrieve(query, steps)
+        ranked = []
         try:
+            ranked = self.retrieve(query, steps)
             answer = self.generator.generate(query, ranked)
         except JudgeFiltered:
             # The recorder captured the filtered verification call and its usage.
