@@ -6,7 +6,7 @@ from ragkit.judge.llm import RUBRIC
 
 
 class AnyJev:
-    """Local AnyJev gateway serving Tacit-1.7B."""
+    """Local AnyJev gateway."""
 
     def judge(self, criterion, inputs):
         rule = RUBRIC[criterion]

@@ -1,4 +1,5 @@
 import json
+import re
 
 from ragkit.core.types import Answer
 from ragkit.generate.prompting import ZeroShot, messages
@@ -28,9 +29,17 @@ class Grounded(ZeroShot):
         data = json.loads(reply.text)
         text = data["answer"].strip()
         ids = tuple(dict.fromkeys(data["citations"]))
-        if not text or not ids or not sources.keys() >= set(ids):
+        if not text or not ids or not set(ids) <= sources.keys():
             return abstain
-        verdict = LLMJudge(self.client).judge(
+        # References belong exclusively in cited_chunk_ids.
+        if re.search(
+            r"[\[\]【】⁰¹²³⁴⁵⁶⁷⁸⁹]|\(\s*(?:source|ref|citation)\b|<cite\b",
+            text,
+            re.IGNORECASE,
+        ):
+            return abstain
+        judge = LLMJudge(self.client)
+        verdict = judge.judge(
             "groundedness",
             {
                 "question": query.text,
@@ -40,4 +49,10 @@ class Grounded(ZeroShot):
         )
         if not verdict.yes:
             return Answer(abstain.text, confidence=verdict.score)
+        for chunk_id in ids:
+            support = judge.judge(
+                "citation", {"answer": text, "passage": sources[chunk_id]}
+            )
+            if not support.yes:
+                return Answer(abstain.text, confidence=verdict.score)
         return Answer(text, ids, verdict.score)

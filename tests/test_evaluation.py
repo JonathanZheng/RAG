@@ -195,9 +195,10 @@ def test_local_agreement(tmp_path, monkeypatch):
         response = gateway.getresponse.return_value
         response.status = 200
         response.read.return_value = b'{"answer":"yes","probs":{"yes":0.8,"no":0.2}}'
-        path = execute(config, Dataset(), client, Embedder(), anyjev=True)
+        path = execute(config, Dataset(), client, Embedder(), anyjev="test@abc/default")
     run = json.loads(path.read_text())
     scores = run["scores"]["q"]
+    assert run["config"]["eval"]["comparison"]["declared_setup"] == "test@abc/default"
     assert scores["agreement_correctness"] == 0
     assert scores["agreement_groundedness"] == 1
     assert scores["anyjev_relevance"] == 0.8

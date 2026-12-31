@@ -248,7 +248,7 @@ def _prepare(config, dataset, client, embedder, indexing_steps):
     return pipeline, originals, documents, chunks
 
 
-def execute(config, dataset, client, embedder=None, *, score=False, anyjev=False):
+def execute(config, dataset, client, embedder=None, *, score=False, anyjev=None):
     indexing_steps = []
     start = perf_counter()
     indexing = None
@@ -260,7 +260,10 @@ def execute(config, dataset, client, embedder=None, *, score=False, anyjev=False
     if score and not safety:
         config = dict(config, eval={"judge": "llm/v2"})
         if anyjev:
-            config["eval"]["comparison"] = "anyjev/Tacit-1.7B"
+            config["eval"]["comparison"] = {
+                "gateway": "http://127.0.0.1:8100/v1/decide",
+                "declared_setup": anyjev,
+            }
     complete = False
     try:
         pipeline, originals, documents, chunks = _prepare(
@@ -364,7 +367,11 @@ def main():
     parser.add_argument("--limit-usd", required=True)
     parser.add_argument("--score", action="store_true")
     parser.add_argument(
-        "--anyjev", action="store_true", help="Score and compare with local Tacit-1.7B"
+        "--anyjev",
+        nargs="?",
+        const="unknown",
+        metavar="SETUP",
+        help="Compare with local AnyJev. Declare the model revision and gateway settings.",
     )
     args = parser.parse_args()
     r = registry()
