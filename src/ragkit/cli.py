@@ -519,6 +519,22 @@ def _save_run(
         ),
         encoding="utf8",
     )
+    manifest = {
+        "versions": run.versions,
+        "seed": run.seed,
+        "complete": complete,
+        "questions": len(traces),
+        "dataset": {
+            key: config["dataset"][key]
+            for key in ("name", "split", "small")
+            if key in config["dataset"]
+        },
+        "pipeline": config["pipeline"]["name"],
+        "model": config["model"].get("id", config["model"].get("name")),
+    }
+    (folder / "manifest.json").write_text(
+        json.dumps(manifest, indent=2), encoding="utf8"
+    )
     with (folder / "events.jsonl").open("w", encoding="utf8") as stream:
         for qid, trace in [(None, indexing_trace), *traces.items()]:
             for i, step in enumerate(trace.steps):

@@ -147,6 +147,11 @@ The offline report accepts one or more complete runs with matching questions,
 dataset and model and judge settings. It averages available scores, shows
 unavailable metrics as n/a, and sums tokens, peak and estimated billed USD
 and step seconds (including judging). Indexing time is separate.
+The report shows median and p95 pipeline times. Each later run is compared
+with the first by question ID, using only scores present in both runs for
+each metric. Mean differences include a 95% percentile interval from 2,000
+seeded bootstrap samples of paired differences. Share the adjacent
+`manifest.json` for run metadata without prompts, replies or traces.
 
 The trace contract for [baseline scores](docs/results/baseline.md) is as follows.
 

@@ -5,6 +5,34 @@ import json
 from pathlib import Path
 from statistics import mean
 
+import numpy as np
+
+
+def _paired_rows(first, run, metrics):
+    rows = [["Question", "Metric", "Difference"], ["---", "---", "---:"]]
+    for metric in metrics:
+        differences = []
+        for qid, baseline in sorted(first["scores"].items()):
+            scores = run["scores"][qid]
+            if metric in baseline and metric in scores:
+                delta = scores[metric] - baseline[metric]
+                differences.append(delta)
+                rows.append([qid, metric, f"{delta:+.4f}"])
+        if differences:
+            rng = np.random.default_rng(0)
+            samples = rng.choice(differences, size=(2000, len(differences)))
+            low, high = np.percentile(samples.mean(axis=1), [2.5, 97.5])
+            rows.append(
+                [
+                    "Mean (95% bootstrap CI)",
+                    metric,
+                    f"{mean(differences):+.4f} [{low:+.4f}, {high:+.4f}]",
+                ]
+            )
+        else:
+            rows.append(["No pairs", metric, "n/a"])
+    return rows
+
 
 def compare(paths):
     if not paths:
@@ -62,6 +90,16 @@ def compare(paths):
                 *[f"{mean(r['question_seconds'].values()):.6f}" for r in runs],
             ]
         )
+        for label, percentile in (("median", 50), ("p95", 95)):
+            rows.append(
+                [
+                    f"{label} pipeline seconds",
+                    *[
+                        f"{np.percentile(list(r['question_seconds'].values()), percentile):.6f}"
+                        for r in runs
+                    ],
+                ]
+            )
         for field in (
             "cost",
             "billed_cost",
@@ -93,6 +131,15 @@ def compare(paths):
             ]
         )
     rows.append(["indexing_seconds", *[f"{r['indexing_seconds']:.3f}" for r in runs]])
+    sections = [_table(rows)]
+    if metrics:
+        for column, run in zip(columns[1:], runs[1:]):
+            sections.append(f"### {column} minus {columns[0]}")
+            sections.append(_table(_paired_rows(first, run, metrics)))
+    return "\n\n".join(sections)
+
+
+def _table(rows):
     return "\n".join("| " + " | ".join(row) + " |" for row in rows)
 
 

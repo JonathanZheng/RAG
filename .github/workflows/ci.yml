@@ -15,3 +15,11 @@ jobs:
           python-version: "3.12"
       - run: uv run --locked ruff check .
       - run: uv run --locked pytest
+      - name: Smoke test installed wheel
+        run: |
+          uv build --wheel
+          uv venv /tmp/wheel-test
+          uv pip install --python /tmp/wheel-test/bin/python dist/*.whl
+          cd /tmp
+          wheel-test/bin/ragkit --help
+          wheel-test/bin/python -c 'from ragkit.eval.datasets import SOURCES; assert SOURCES'

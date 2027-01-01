@@ -99,6 +99,17 @@ def test_scoring_and_comparison(tmp_path, monkeypatch):
         ] == (["sun"] if name == "base" else [])
         assert run["totals"]["cost"] == 0.01
         assert run["totals"]["seconds"] >= 3
+        manifest = json.loads((path.parent / "manifest.json").read_text())
+        assert set(manifest) == {
+            "versions",
+            "seed",
+            "complete",
+            "questions",
+            "dataset",
+            "pipeline",
+            "model",
+        }
+        assert "sun" not in json.dumps(manifest).lower()
         events = (path.parent / "events.jsonl").read_text()
         assert "sun" not in events.lower()
         log = [json.loads(line) for line in events.splitlines()]
@@ -249,3 +260,41 @@ def test_filtered_verification(tmp_path, monkeypatch, stage):
     for step in steps:
         if step["component"] == "generate":
             assert step["inputs"] == {} and step["outputs"] == {"blocked": True}
+
+
+def test_paired_report_regression(tmp_path):
+    paths = []
+    for name, scores in [
+        ("base", {"a": {"recall": 1}, "b": {"recall": 0}, "c": {}}),
+        ("candidate", {"b": {"recall": 1}, "a": {"recall": 1}, "c": {"recall": 1}}),
+    ]:
+        path = tmp_path / name
+        run = {
+            "config": {"pipeline": {"name": name}},
+            "complete": True,
+            "scores": scores,
+            "traces": dict.fromkeys(scores),
+            "question_seconds": {"a": 1, "b": 2, "c": 12},
+            "indexing_seconds": 0,
+            "indexing_trace": {"steps": []},
+            "totals": dict.fromkeys(
+                (
+                    "cost",
+                    "billed_cost",
+                    "input_tokens",
+                    "output_tokens",
+                    "cached_tokens",
+                ),
+                0,
+            ),
+        }
+        path.write_text(json.dumps(run))
+        paths.append(path)
+    report = compare(paths)
+    assert report == compare(paths)
+    assert "| a | recall | +0.0000 |" in report
+    assert "| b | recall | +1.0000 |" in report
+    assert "| c | recall |" not in report
+    assert "| Mean (95% bootstrap CI) | recall | +0.5000 [+0.0000, +1.0000] |" in report
+    assert "| median pipeline seconds | 2.000000 |" in report
+    assert "| p95 pipeline seconds | 11.000000 |" in report
