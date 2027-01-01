@@ -874,3 +874,35 @@ Screening six related rules on the same 50 dev questions can select a
 lucky tie, and repeats reuse the same questions. Freeze the rule before
 testing on unseen questions. Call counts alone cannot establish cost or
 latency savings. Neither was measured for a live skip policy.
+
+## Held-out dense retrieval comparison (Refs #68)
+
+Correction improved HotpotQA token F1 and exact match. On Kubernetes
+docs, the interval for judge correctness includes zero. Mean pipeline
+time more than doubled on both sets.
+
+| Test set and metric | Pairs | Baseline | Corrective | Paired difference [95% interval] |
+| --- | ---: | ---: | ---: | ---: |
+| HotpotQA token F1 | 200 | 0.5205 | 0.6202 | +0.0998 [+0.0651, +0.1385] |
+| HotpotQA exact match | 200 | 0.3300 | 0.4200 | +0.0900 [+0.0450, +0.1400] |
+| Kubernetes docs judge correctness | 100 | 0.9430 | 0.9640 | +0.0210 [-0.0010, +0.0500] |
+
+We froze the [test configurations](../configs/test) at `801b734` before
+running either split. Both used dense BGE retrieval at k=5 and direct
+Flash generation. The corrective pipeline allowed up to three steps
+without a score threshold. We ran each full test split once per arm,
+baseline first, with no further tuning. The paired report matches by
+question ID and resamples unrounded differences 2,000 times with seed 0.
+Intervals describe question sampling only. Flash judged its own docs
+answers.
+
+Including both judges, corrective peak cost was 1.04x baseline on
+HotpotQA and 1.01x on docs. Cache hits and run order can affect these
+ratios. Mean pipeline time excluding judges was 2.09x and 2.19x baseline,
+respectively. The dev comparison above excluded the evidence judge.
+
+We sampled ten pairs per split from sorted IDs with Python Random seed
+68, HotpotQA first. Answer order was randomized separately for each pair.
+The blind sheet and key are private.
+
+- [ ] Human review recorded. The owner has yet to rate the 20 pairs.
