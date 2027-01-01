@@ -66,6 +66,43 @@ If a question fails, the run file records `complete: false` and keeps
 the traces and totals of completed questions before propagating the error.
 Successful runs record `complete: true`.
 
+### Switch variants
+
+Replace the YAML path in the baseline command. For example, use
+`configs/experiments/keyword.yaml` for BM25 or
+`configs/experiments/hybrid.yaml` for vector search plus BM25. Both
+inherit the dataset and generator from `../base.yaml` via `extends`.
+Hybrid needs the baseline BGE files. Keyword clears the embedder with
+`null`. Both still use the hosted generator when you run the baseline command.
+
+With dependencies installed, preview the switch from the repository root
+without loading data or calling a model. Expect vector, keyword, then hybrid.
+
+```sh
+uv run --offline --locked python3 - <<'PY'
+from pathlib import Path
+from ragkit.cli import registry
+from ragkit.core.config import load_config
+
+for name in ("base", "experiments/keyword", "experiments/hybrid"):
+    config = load_config(Path(f"configs/{name}.yaml"), registry())
+    print(name, config["retrieve"]["retriever"]["name"])
+PY
+```
+
+To try a different top k, create a sibling YAML file in
+`configs/experiments/` with these contents and pass its path to the same
+command in [Run the baselines](#run-the-baselines).
+
+```yaml
+extends: hybrid.yaml
+retrieve:
+  retriever: {name: hybrid, k: 10}
+```
+
+See [hardware and relative cost estimates](docs/variant-costs.md) for
+proposed variants that do not yet have configs.
+
 ### Search experiments
 
 Start from `configs/base.yaml`. Vector search uses raw BGE embeddings with
