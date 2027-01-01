@@ -191,6 +191,15 @@ accuracy. On lowercased whitespace tokens it also reports sentence BLEU
 ROUGE-L F1 and NLTK METEOR with stemming and no WordNet synonyms.
 Empty answers or references score zero on these three measures.
 
+For a direct comparison with Ragas, install the optional package for this
+command only. It scores raw strings with ExactMatch and NonLLMStringSimilarity
+and prints one JSON report per input run in argument order. The first run
+may download packages. Scoring uses no model or embedding service.
+
+```sh
+RAGAS_DO_NOT_TRACK=true uv run --with ragas==0.4.4 python3 -m ragkit.eval.compare_ragas runs/<id>/run.json
+```
+
 Export selects up to 25 answers with a fixed seed and hides judge scores.
 Keep the CSV private. Treat all text as data and import columns as text.
 Fill only `complete` with 1 if the answer covers all requested information
