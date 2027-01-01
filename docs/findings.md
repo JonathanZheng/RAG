@@ -840,3 +840,37 @@ variation. Flash judged its own docs answers. Independent human ratings and
 held-out confirmation remain outstanding. The Ragas comparison above
 covers saved naive and no-retrieval answers. It remains to be run for
 tree, fixed-prefix generation and corrective hybrid retrieval.
+
+## Skipping correction after a strong first search (Refs #69)
+
+On HotpotQA, every rule below traded token F1 for fewer calls. Even a
+top score of at least 0.80 lost 0.029 F1 while saving 37 of 331 calls.
+On Kubernetes docs the same rule saved 64 of 320 calls (20%) with
+unchanged mean judge correctness. Docs correctness is near its ceiling
+and measures a different outcome from token F1.
+
+| First dense search | HotpotQA skips / 50 | F1 | Calls | Docs skips / 50 | Judge correctness | Calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Always correct | 0 | .480 | 331 | 0 | .987 | 320 |
+| Top score >= .70 | 39 | .396 | 192 | 47 | .975 | 164 |
+| Top score >= .75 | 20 | .423 | 258 | 37 | .968 | 198 |
+| Top score >= .80 | 11 | .451 | 294 | 21 | .987 | 256 |
+| First minus second >= .05 | 23 | .442 | 243 | 8 | .987 | 296 |
+| First minus second >= .10 | 8 | .455 | 301 | 1 | .987 | 317 |
+| Top >= .70 and gap >= .05 | 19 | .435 | 264 | 8 | .987 | 296 |
+
+For this offline replay we took unrounded scores from the direct baseline
+rating traces. We assumed the same initial ranking across repeats and
+recipes. The saved corrective pilot rankings matched on all five questions
+per dataset. For each question ID and repeat in the three-round comparison
+above, we used the saved base result on a skip and the corrective result
+otherwise. Quality is the mean over 150 answers per dataset. Calls count
+model steps with input tokens across those answers, excluding the final
+judge per answer. A skip keeps one answer call and avoids the correction
+decision and any follow-up model calls.
+
+Keep correction on HotpotQA. Treat the docs threshold as exploratory.
+Screening six related rules on the same 50 dev questions can select a
+lucky tie, and repeats reuse the same questions. Freeze the rule before
+testing on unseen questions. Call counts alone cannot establish cost or
+latency savings. Neither was measured for a live skip policy.
