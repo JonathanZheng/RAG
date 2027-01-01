@@ -194,3 +194,20 @@ def test_interrupted_generation(tmp_path, monkeypatch, react):
     assert [step["component"] for step in result["traces"]["0"]["steps"]] == expected
     assert result["totals"]["input_tokens"] == (50 if react else 42)
     assert result["totals"]["billed_cost"] == 0.001
+
+
+def test_readme_variant_switch(tmp_path):
+    section = (CONFIGS.parent / "README.md").read_text().split("### Switch variants")[1]
+    example = section.split("```yaml\n")[1].split("```")[0]
+    for name in ("base", "experiments/hybrid"):
+        path = tmp_path / f"{name}.yaml"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text((CONFIGS / f"{name}.yaml").read_text())
+    custom = tmp_path / "experiments/custom.yaml"
+    custom.write_text(example)
+    config = load_config(custom, registry())
+    assert config["retrieve"]["retriever"] == {"name": "hybrid", "k": 10}
+    assert config["retrieve"]["fusion"]["name"] == "rrf"
+    assert (
+        config["dataset"] == load_config(CONFIGS / "base.yaml", registry())["dataset"]
+    )

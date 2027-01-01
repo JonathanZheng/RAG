@@ -741,6 +741,39 @@ multiple-comparison adjustment. Three repeats give limited information
 about model variability. The same model answered and judged docs near
 the top of the scale. No test split was used.
 
+## Offline response metrics and Ragas
+
+We rescored four saved runs with 50 judged answers each using the README
+comparison command and Ragas 0.4.4. Each row is a mean. The same questions
+can appear in both pipelines. The saved judge and prior CSV ratings were
+AI-generated. No human ratings were collected.
+
+| Dataset | Pipeline | BLEU | ROUGE-L | METEOR | Ragkit exact | Ragas exact | Levenshtein | Completeness |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Docs | No retrieval | .030 | .102 | .137 | .02 | .02 | .114 | .858 |
+| Docs | Naive | .027 | .128 | .125 | .08 | .00 | .231 | .966 |
+| HotpotQA | No retrieval | .039 | .130 | .175 | .08 | .00 | .177 | .756 |
+| HotpotQA | Naive | .149 | .260 | .293 | .24 | .10 | .338 | .890 |
+
+Ragas ExactMatch requires identical strings. Ragkit lowercases, removes
+ASCII punctuation and English articles, and compares whitespace tokens.
+That accounts for seven additional matches on the HotpotQA naive run.
+Ragas NonLLMStringSimilarity and our Levenshtein mean agreed in every
+run. Both use RapidFuzz, so this checks integration only. On Docs, naive
+retrieval raised judge completeness while BLEU and METEOR fell slightly.
+Word overlap alone cannot establish whether an answer is complete.
+
+## Local AnyJev attempt
+
+The loopback gateway refused connections. A binary-only dry run found
+no compatible wheel for the documented vLLM 0.29.0. We also sent a
+synthetic one-token completion to a local Ollama Qwen3 1.7B model with
+two allowed token IDs and logprobs set to two. The response omitted
+logprobs. AnyJev 0.3.0 reads top_logprobs for the candidate labels, so
+this endpoint could not supply the decision probabilities. No AnyJev
+verdict was produced. A compatible backend and a run with the pinned
+Tacit model are still needed.
+
 ## 2027-01-01 UTC | HotpotQA alternatives and combined retrieval
 
 At `63c7d52` we reused round one of the architecture comparison above,
@@ -803,5 +836,7 @@ differences in loader order, resampled by question 10,000 times with NumPy
 default_rng seed 0 per row (percentiles 2.5 and 97.5). The combined runs
 started fresh cache namespaces after five questions. Selection and scoring
 used the same dev sets. These intervals omit selection effects and model
-variation. Flash judged its own docs answers. Independent human ratings,
-a Ragas comparison and held-out confirmation remain outstanding.
+variation. Flash judged its own docs answers. Independent human ratings and
+held-out confirmation remain outstanding. The Ragas comparison above
+covers saved naive and no-retrieval answers. It remains to be run for
+tree, fixed-prefix generation and corrective hybrid retrieval.

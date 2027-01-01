@@ -60,3 +60,26 @@ def test_sheet(tmp_path):
     sheet[1][3] = "edited"
     with pytest.raises(ValueError, match="mismatched"):
         read()
+
+
+def test_ragas_comparison(monkeypatch):
+    import asyncio
+
+    monkeypatch.setenv("RAGAS_DO_NOT_TRACK", "true")
+    pytest.importorskip("ragas")
+    from ragkit.eval.compare_ragas import benchmark
+
+    data = {"question": "Colour?", "reference": "red", "answer": "Red!"}
+    step = {
+        "component": "judge",
+        "inputs": {"messages": [{"content": json.dumps(data)}]},
+    }
+    run = {
+        "complete": True,
+        "scores": {"q": {"completeness": 1, "exact_match": 1}},
+        "traces": {"q": {"steps": [step]}},
+    }
+    report = asyncio.run(benchmark(run))
+    assert report["exact_match"] == 1
+    assert report["ragas_exact_match"] == 0
+    assert report["ragas_levenshtein"] == report["rapidfuzz_levenshtein"] == 0.5
