@@ -1,6 +1,13 @@
-# RAG
+<h1 align="center">RAG</h1>
 
-A plug and play RAG playground for learning the concepts in [Awesome-RAG](https://github.com/Danielskry/Awesome-RAG).
+<p align="center">A plug-and-play RAG playground for exploring the concepts in <a href="https://github.com/Danielskry/Awesome-RAG">Awesome-RAG</a>.</p>
+
+<p align="center">
+  <a href="docs/design.md"><img height="20" alt="Documentation" src="https://img.shields.io/badge/Documentation-2563eb?style=for-the-badge"></a>
+  <a href="LICENSE"><img height="20" alt="MIT license" src="https://img.shields.io/github/license/JonathanZheng/RAG?style=for-the-badge"></a>
+  <a href="https://github.com/JonathanZheng/RAG/commits/main/"><img height="20" alt="Last commit on main" src="https://img.shields.io/github/last-commit/JonathanZheng/RAG/main?style=for-the-badge"></a>
+  <a href="https://github.com/JonathanZheng/RAG/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush"><img height="20" alt="CI status on main" src="https://img.shields.io/github/actions/workflow/status/JonathanZheng/RAG/ci.yml?branch=main&amp;event=push&amp;style=for-the-badge"></a>
+</p>
 
 Read the [design document](docs/design.md) and [experiment findings](docs/findings.md).
 
