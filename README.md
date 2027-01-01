@@ -200,6 +200,13 @@ agreeing with the judge (only a score of 1 counts as yes).
 
 ### Retrieval experiments
 
+To switch variants, replace `configs/base.yaml` in the scored command above
+with `configs/experiments/corrective.yaml` for corrective dense search or
+`configs/experiments/corrective_hybrid.yaml` for corrective BM25 and vector
+fusion. Both default to HotpotQA. To run either on Kubernetes, add
+`dataset: {name: docs, split: dev, small: true}` to a copy alongside the
+original and compare with `configs/docs.yaml`. See the [paired results](docs/findings.md).
+
 - `graph.yaml` expands top hits by one hop through shared capitalized words, a heuristic for names.
 - `tree.yaml` uses Kubernetes Markdown for a two-level PageIndex approximation. The model selects documents, then sibling sections by heading. A page without headings is a single leaf. If every selected page has one leaf, the document ranking is final.
 - `a_rag.yaml` shows previews from keyword and semantic searches. Compression applies to previews. Only explicit chunk reads supply full passages to the answer.

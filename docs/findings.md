@@ -401,7 +401,7 @@ order from each small dev split, keeping the full corresponding small
 corpus. We compared `configs/base.yaml` with the named YAML files under
 `configs/experiments/`, changing only the dataset for docs. We used the
 three-round limits where configured, Flash at temperature zero with
-thinking off and a 256-token output cap. Tree needs the docs outline.
+thinking off and a 256-token output cap. This pilot used the docs outline for tree selection.
 The fixed-prefix pilot also uses only docs because the HotpotQA corpus
 is much longer.
 
@@ -727,7 +727,7 @@ correctness before averaging. Differences use unrounded scores.
 
 Tree lost ground on docs. The fixed prefix earned full judge credit
 but used 74 times the baseline input despite 97% cached input. Its
-interval reaches zero. Neither recipe has a deciding HotpotQA result.
+interval reaches zero. Neither recipe ran on HotpotQA in this comparison.
 Tree uses the docs outline and the fixed prefix targets a corpus that
 fits in one prompt. Graph ran on both sets. FLARE used explicit search
 requests throughout.
@@ -740,3 +740,68 @@ Intervals describe question variation on these dev subsets and have no
 multiple-comparison adjustment. Three repeats give limited information
 about model variability. The same model answered and judged docs near
 the top of the scale. No test split was used.
+
+## 2027-01-01 UTC | HotpotQA alternatives and combined retrieval
+
+At `63c7d52` we reused round one of the architecture comparison above,
+matching each new answer to the same dev question ID under `base`
+(HotpotQA) or `docs` (Kubernetes). We used the same full corpora, Flash
+settings and llm/v2 judge. Correctness is token F1 on HotpotQA and judge
+credit on docs. Cost ratios compare peak token charges including judging,
+using recorded cache hits for both arms. The first five questions in loader
+order match the pilot. All rows use one answer per question per arm.
+
+### Can the docs recipes handle HotpotQA?
+
+Yes. With the dataset changed to HotpotQA in `tree.yaml`, the model
+chooses up to five titles from 3,957 documents. Each paragraph is a leaf,
+so there is no second heading selection. `cache_approximation.yaml` fits
+the whole corpus into a fixed prefix. It averaged 517,016 input tokens
+per question including judging.
+
+| HotpotQA recipe | Pairs | Baseline F1 | F1 | Change [95% interval] | Baseline EM | EM | Relative cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tree | 5 | .434 | .257 | -.177 [-.545, +.013] | .400 | .200 | 35.06x |
+| Fixed prefix | 5 | .434 | .259 | -.176 [-.537, +.010] | .400 | .200 | 134.37x |
+| Tree including the pilot | 18 | .420 | .197 | -.223 [-.392, -.078] | .278 | .056 | 34.05x |
+
+Neither improved the pilot mean. Tree selection alone used about 28,000
+input tokens per question. We stopped the extension at 18 to cover the
+other recipes and recovered the last score from saved replies. The fixed
+prefix had 80% cached input across five requests, including a cold start.
+Its ratio depends on run length.
+The two pilots are too small to establish a ranking. Full 50-question
+repeats remain outstanding for both.
+
+### Which combination to try?
+
+We selected corrective retrieval with hybrid search before measuring it.
+Corrective had the largest repeated HotpotQA improvement (+.078) and
+tied Plan on docs at .987. Hybrid raised top-five all-found on HotpotQA
+from .740 to .760 and docs MRR from .670 to .754. Its HotpotQA MRR
+fell, so better answer quality was uncertain. The
+[combined config](../configs/experiments/corrective_hybrid.yaml) fuses
+BM25 and BGE rankings at k=5 and allows three corrective steps.
+We preferred fusion for this trial because it adds no generation call
+per search. HyDE had a larger five-hit recall gain but required a generated
+passage and its fixed-token interval included zero.
+
+| Dataset | Pairs | Baseline | Corrective dense | Corrective hybrid | Hybrid vs baseline [95% interval] | Baseline EM | Hybrid EM | Hybrid relative cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| HotpotQA | 50 | .417 | .487 | .489 | +.071 [-.015, +.157] | .260 | .300 | 1.75x |
+| Kubernetes docs | 50 | .976 | 1.000 | 1.000 | +.024 [.000, +.062] | .080 | .100 | 1.38x |
+
+Corrective dense is the saved first round on the same IDs. The combined
+recipe had the highest observed HotpotQA mean of these three, but added
+only .002 over corrective dense and tied it on docs. We would keep
+corrective dense as the best supported choice for HotpotQA given its
+repeated gain. For docs, the baseline remains competitive near the judge
+ceiling. Neither combined comparison rules out zero improvement.
+
+EM means normalized exact match. Intervals use unrounded paired correctness
+differences in loader order, resampled by question 10,000 times with NumPy
+default_rng seed 0 per row (percentiles 2.5 and 97.5). The combined runs
+started fresh cache namespaces after five questions. Selection and scoring
+used the same dev sets. These intervals omit selection effects and model
+variation. Flash judged its own docs answers. Independent human ratings,
+a Ragas comparison and held-out confirmation remain outstanding.
