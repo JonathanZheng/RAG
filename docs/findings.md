@@ -905,4 +905,8 @@ We sampled ten pairs per split from sorted IDs with Python Random seed
 68, HotpotQA first. Answer order was randomized separately for each pair.
 The blind sheet and key are private.
 
+Claude Opus, an AI reviewer, rated all 20 pairs in the blind sample as
+ties. In 10 pairs, the answers were identical word for word. The sample
+therefore neither confirms nor contradicts the score difference.
+
 - [ ] Human review recorded. The owner has yet to rate the 20 pairs.
