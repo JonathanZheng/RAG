@@ -266,7 +266,7 @@ def test_paired_report_regression(tmp_path):
     paths = []
     for name, scores in [
         ("base", {"a": {"recall": 1}, "b": {"recall": 0}, "c": {}}),
-        ("candidate", {"b": {"recall": 1}, "a": {"recall": 1}, "c": {"recall": 1}}),
+        ("candidate", {"b": {"recall": 1}, "a": {"recall": 0}, "c": {"recall": 1}}),
     ]:
         path = tmp_path / name
         run = {
@@ -292,9 +292,9 @@ def test_paired_report_regression(tmp_path):
         paths.append(path)
     report = compare(paths)
     assert report == compare(paths)
-    assert "| a | recall | +0.0000 |" in report
+    assert "| a | recall | -1.0000 |" in report
     assert "| b | recall | +1.0000 |" in report
     assert "| c | recall |" not in report
-    assert "| Mean (95% bootstrap CI) | recall | +0.5000 [+0.0000, +1.0000] |" in report
+    assert "| Mean (95% bootstrap CI) | recall | +0.0000 [-1.0000, +1.0000] |" in report
     assert "| median pipeline seconds | 2.000000 |" in report
     assert "| p95 pipeline seconds | 11.000000 |" in report
